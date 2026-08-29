@@ -1,0 +1,219 @@
+{
+  "theme": "light_first_with_dark_support",
+  "project_type": "b2b_saas_pricing_approval_portal",
+  "archetype": "SWISS_HIGH_CONTRAST_TECH_PRECISION",
+  "colors": {
+    "surfaces": [
+      {
+        "name": "page",
+        "kind": "solid",
+        "bg": "#F8FAFC",
+        "on_bg": "#0F172A",
+        "on_bg_muted": "#475569",
+        "roles": {
+          "link": "#2563EB",
+          "error": "#DC2626",
+          "success": "#16A34A",
+          "warning": "#D97706",
+          "brand_accent": "#0284C7"
+        }
+      },
+      {
+        "name": "panel",
+        "kind": "solid",
+        "bg": "#FFFFFF",
+        "on_bg": "#0F172A",
+        "on_bg_muted": "#475569",
+        "roles": {
+          "border": "#E2E8F0",
+          "hover_row": "#F1F5F9",
+          "active_badge_bg": "#EFF6FF",
+          "active_badge_text": "#1D4ED8",
+          "counter_offer_bg": "#FEF3C7",
+          "counter_offer_text": "#92400E"
+        }
+      },
+      {
+        "name": "sidebar_and_topbar",
+        "kind": "solid",
+        "bg": "#0F172A",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "active_item_bg": "#1E293B",
+          "active_item_text": "#38BDF8",
+          "notification_badge": "#EF4444",
+          "border": "#334155"
+        }
+      },
+      {
+        "name": "price_matrix_card",
+        "kind": "solid",
+        "bg": "#F1F5F9",
+        "on_bg": "#0F172A",
+        "on_bg_muted": "#475569",
+        "roles": {
+          "margin_safe": "#15803D",
+          "margin_warning": "#B45309",
+          "margin_danger": "#B91C1C",
+          "selected_tier_bg": "#DBEAFE",
+          "selected_tier_border": "#2563EB"
+        }
+      },
+      {
+        "name": "modal_overlay",
+        "kind": "glass",
+        "contrast_against": "#1E293B",
+        "guarantee": "backdrop-blur-md bg-slate-900/60",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#CBD5E1",
+        "roles": {
+          "action_approve": "#16A34A",
+          "action_counter": "#D97706",
+          "action_reject": "#DC2626"
+        }
+      },
+      {
+        "name": "login_brand_panel",
+        "kind": "solid",
+        "bg": "#090D16",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "highlight": "#38BDF8",
+          "border": "#1E293B"
+        }
+      }
+    ],
+    "accent": "#0284C7",
+    "on_accent": "#FFFFFF"
+  },
+  "typography": {
+    "font_family_heading": "'Manrope Variable', sans-serif",
+    "font_family_sans": "'IBM Plex Sans', sans-serif",
+    "font_family_mono": "'JetBrains Mono Variable', monospace",
+    "scale_px": {
+      "display": 52,
+      "h1": 36,
+      "h2": 28,
+      "h3": 20,
+      "body": 16,
+      "caption": 14
+    },
+    "rules": {
+      "headings": "font-bold tracking-tight text-slate-900 dark:text-white",
+      "price_codes": "font-mono font-semibold tracking-wide",
+      "margins_kpi": "font-mono font-bold tracking-tight",
+      "overlines": "text-xs uppercase font-bold tracking-[0.15em] text-slate-500"
+    }
+  },
+  "entry_surfaces": {
+    "/": "Branded split dashboard layout: Left navigation cockpit with role switcher & pending approval notification bell, center-top KPI stats, central multi-price grid with instant discount request popover, right audit drawer",
+    "/login": "Branded split login — Left deep obsidian executive positioning panel (#090D16) with pricing platform security features and demo credentials toggle, right clean form card on #F8FAFC",
+    "/products": "Dense ERP catalog table with 12 price tier selector (peşin, kredi kartı, taksit, 3+3, 5tp, 10tp, 15tp, 20tp, 10tk, 15tk, 20tk, 6+10), live margin indicators for admin, discount request drawer for staff",
+    "/requests": "Interactive Kanban & Tabular Approval Center with instant approve, counter-offer (yeni tutar teklif et), and reject workflows with notification logs",
+    "/upload": "Excel / CSV drag-and-drop batch upload cockpit with live validation preview, template download, and cost-margin delta breakdown"
+  },
+  "price_codes_specification": [
+    {"code": "pesin", "label": "Peşin", "desc": "Nakit / Havale / Peşin satış fiyatı", "badge": "Nakit"},
+    {"code": "kredi_karti", "label": "Kredi Kartı", "desc": "Tek çekim kredi kartı fiyatı", "badge": "KK"},
+    {"code": "taksit", "label": "Taksit", "desc": "Standart vadeli taksitli satış", "badge": "Taksit"},
+    {"code": "uc_arti_uc", "label": "3+3", "desc": "3 Ay Peşin + 3 Ay Vadeli Taksit Planı", "badge": "3+3"},
+    {"code": "bes_tp", "label": "5 TP", "desc": "5 Taksit Peşinatsız Plan", "badge": "5TP"},
+    {"code": "on_tp", "label": "10 TP", "desc": "10 Taksit Peşinatsız Plan", "badge": "10TP"},
+    {"code": "onbes_tp", "label": "15 TP", "desc": "15 Taksit Peşinatsız Plan", "badge": "15TP"},
+    {"code": "yirmi_tp", "label": "20 TP", "desc": "20 Taksit Peşinatsız Plan", "badge": "20TP"},
+    {"code": "on_tk", "label": "10 TK", "desc": "10 Taksit Kurumsal/Kredili", "badge": "10TK"},
+    {"code": "onbes_tk", "label": "15 TK", "desc": "15 Taksit Kurumsal/Kredili", "badge": "15TK"},
+    {"code": "yirmi_tk", "label": "20 TK", "desc": "20 Taksit Kurumsal/Kredili", "badge": "20TK"},
+    {"code": "alti_arti_on", "label": "6+10", "desc": "6 Ay Sabit + 10 Ay Uzatmalı Kampanya", "badge": "6+10"}
+  ],
+  "role_based_permissions": {
+    "admin": {
+      "title": "Şirket Sahibi / Yönetici (Admin)",
+      "visible_data": [
+        "Maliyet Fiyatı (Cost Price in TL)",
+        "Tüm 12 Fiyat Kodundaki Satış Fiyatları",
+        "Anlık Kar Marjı (%) ve Kar Tutarı (TL)",
+        "Excel/CSV Toplu Maliyet & Fiyat Yükleme / Şablon İndirme",
+        "İndirim Taleplerini Onaylama (Approve), Reddetme (Reject) veya Karşı Teklif (Yeni Tutar Belirleme)",
+        "Bildirimler & Bekleyen Talep Sayacı Rozeti",
+        "Tüm Personellerin Talep Geçmişi ve İstatistikleri"
+      ]
+    },
+    "staff": {
+      "title": "Satış Personeli (Staff)",
+      "visible_data": [
+        "Ürün Kodu, Ürün Adı, Kategori ve Stok Durumu",
+        "12 Fiyat Koduna Göre Satış Fiyatları",
+        "Fiyat Seçimi Yapıldığında Hemen Yanında 'İndirim Talebi Oluştur' Butonu",
+        "İndirim Talep Formu (Müşteri Adı, Talep Edilen Fiyat veya İndirim %, Gerekçe)",
+        "Kendi Taleplerinin Onay / Ret / Karşı Fiyat Durum Takibi",
+        "Özel Not: Maliyet ve Kar Marjı KESİNLİKLE personele gösterilmez ve API response'unda gizlenir"
+      ]
+    }
+  },
+  "visual_enhancers": {
+    "grid_structure": "Dense high-precision B2B cockpit with sharp 8px radii, 1px subtle borders, and contextual margin health tags",
+    "margin_indicators": {
+      "high_margin": "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 (Marj >= 25%)",
+      "medium_margin": "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 (15% <= Marj < 25%)",
+      "danger_margin": "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 (Marj < 15%)"
+    },
+    "realtime_indicators": "Pulsing red badge on admin notification bell when pending discount requests exist (e.g. '3 Bekleyen Talep')",
+    "counter_offer_ui": "Distinct amber highlight badge showing admin's counter offer ('Yönetici Teklifi: 14.250 TL') with 1-click customer confirmation"
+  },
+  "image_urls": [
+    {
+      "category": "login_background_and_branding",
+      "url": "https://images.unsplash.com/photo-1758518729685-f88df7890776?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHwyfHxjb3Jwb3JhdGUlMjBvZmZpY2UlMjBwcm9mZXNzaW9uYWwlMjB0ZWFtfGVufDB8fHx8MTc4ODAwNzAwN3ww&ixlib=rb-4.1.0&q=85",
+      "description": "Profesyonel kurumsal iş toplantısı - Login ekranı marka paneli görseli"
+    },
+    {
+      "category": "team_collaboration",
+      "url": "https://images.unsplash.com/photo-1758691737124-05c5bffe46f0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzB8MHwxfHNlYXJjaHwxfHxjb3Jwb3JhdGUlMjBvZmZpY2UlMjBwcm9mZXNzaW9uYWwlMjB0ZWFtfGVufDB8fHx8MTc4ODAwNzAwN3ww&ixlib=rb-4.1.0&q=85",
+      "description": "Ekip iş birliği ve satış koordinasyonu"
+    }
+  ],
+  "motion": {
+    "transitions": "transition-colors duration-150 ease-out, transition-opacity duration-150 ease-out",
+    "modal_animation": "motion.div with scale: 0.98 -> 1.0, opacity: 0 -> 1",
+    "request_badge_pulse": "animate-pulse on unread notification counter",
+    "drawer_slide": "slide-in-from-right duration-200"
+  },
+  "accessibility": {
+    "data_testids": {
+      "login_email": "login-email-input",
+      "login_password": "login-password-input",
+      "login_submit": "login-submit-button",
+      "role_switch_admin": "role-switch-admin-btn",
+      "role_switch_staff": "role-switch-staff-btn",
+      "notification_bell": "admin-notification-bell",
+      "product_search": "product-search-input",
+      "price_code_filter": "price-code-filter-select",
+      "excel_upload_input": "excel-upload-file-input",
+      "excel_upload_btn": "excel-upload-submit-btn",
+      "template_download_btn": "excel-template-download-btn",
+      "discount_request_trigger": "discount-request-trigger-btn",
+      "discount_target_price_input": "discount-target-price-input",
+      "discount_reason_textarea": "discount-reason-textarea",
+      "discount_submit_btn": "discount-submit-btn",
+      "admin_approve_btn": "admin-approve-request-btn",
+      "admin_reject_btn": "admin-reject-request-btn",
+      "admin_counter_price_input": "admin-counter-price-input",
+      "admin_counter_submit_btn": "admin-counter-offer-submit-btn",
+      "product_margin_badge": "product-margin-badge"
+    },
+    "wcag_compliance": "All interactive elements have min 4.5:1 text contrast and aria-labels for action buttons"
+  },
+  "instructions_to_main_agent": [
+    "Uygulama dilini tamamen Türkçe (Turkish) olarak kurun. Finans ve ticari terimler: 'Maliyet', 'Liste Fiyatı', 'Talep Edilen', 'Kar Marjı %', 'Karşı Teklif', 'Onayla', 'Reddet', 'Yeni Tutar Belirle'.",
+    "12 Fiyat Kodunu eksiksiz destekleyin: peşin, kredi kartı, taksit, 3+3, 5tp, 10tp, 15tp, 20tp, 10tk, 15tk, 20tk, 6+10.",
+    "Role-based güvenlik: Backend seviyesinde 'staff' rolündeki kullanıcılara maliyet (cost) ve marj (margin) alanlarını ASLA dönmeyin (Pydantic model projection). Admin rolü tüm maliyet ve marjları görebilir.",
+    "Excel / CSV yükleme özelliği: openpyxl ve pandas kullanarak ürün kodu, ürün adı, maliyet ve 12 fiyat kodunu içeren dosyayı parse edip toplu güncelleyin. Ayrıca boş örnek Excel şablonu indirme butonu sağlayın.",
+    "İndirim Talebi Akışı: Personel ürün tablosunda veya kartında herhangi bir fiyat kodunu seçtiğinde yanında 'İndirim Talep Et' butonu çıkar. Modal/Drawer açılır; müşteri adı, mevcut liste fiyatı, talep edilen indirimli fiyat (veya % indirim) ve gerekçe girilir.",
+    "Yönetici Onay Cockpit'i: Yönetici ekranında bekleyen talepler kırmızı bildirim rozeti ile görünür. Yönetici talep detayında Maliyet, Liste Fiyatı, Talep Edilen Fiyat ve hesaplanan Yeni Marjı görür. 3 Eylem yapabilir: 1) Onayla (İndirim kabul edilir), 2) Reddet (Açıklama ile), 3) Karşı Teklif / Yeni Tutar Belirle (Örn: 'En fazla 13.500 TL yapabilirim').",
+    "Hızlı Demo Kolaylığı: Giriş ekranında tek tıkla 'Yönetici (Admin) Olarak Gir' ve 'Personel (Staff) Olarak Gir' butonları ekleyin; böylece her iki rolün deneyimi anında test edilebilir.",
+    "Seed verileri: Gerçekçi 15-20 adet kurumsal ürün (Örn: Endüstriyel Matkap, Jeneratör, Kompresör, Lazer Kesim Ekipmanı vb.) ekleyerek 12 fiyat kodunun ve maliyetlerin dolu gelmesini sağlayın."
+  ]
+}
