@@ -5,6 +5,8 @@ import Dashboard from "@/pages/Dashboard";
 import Products from "@/pages/Products";
 import Requests from "@/pages/Requests";
 import Upload from "@/pages/Upload";
+import Staff from "@/pages/Staff";
+import Reports from "@/pages/Reports";
 
 // One <Route> per page in src/pages; BrowserRouter already wraps this in main.tsx.
 export default function App() {
@@ -16,6 +18,8 @@ export default function App() {
         <Route path="/urunler" element={<Products />} />
         <Route path="/talepler" element={<Requests />} />
         <Route path="/yukleme" element={<Upload />} />
+        <Route path="/personel" element={<Staff />} />
+        <Route path="/rapor" element={<Reports />} />
         <Route path="*" element={<Dashboard />} />
       </Routes>
       {/* bottom-right: top-right would overlay the header's bell / logout controls */}

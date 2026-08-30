@@ -11,7 +11,7 @@ from lib.auth import (
     verify_password,
 )
 from lib.db import db
-from models.schemas import LoginInput, User, UserCreate
+from models.schemas import LoginInput, PasswordReset, User, UserCreate
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -73,8 +73,37 @@ async def create_user(payload: UserCreate, _: User = Depends(admin_user)):
     email = payload.email.lower()
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=409, detail="Bu e-posta zaten kayıtlı")
+    if len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalı")
     user = User(email=email, name=payload.name, role=payload.role)
     doc = user.model_dump()
     doc["password_hash"] = hash_password(payload.password)
     await db.users.insert_one(doc)
     return user
+
+
+@router.post("/users/{id}/password", response_model=User)
+async def reset_password(id: str, payload: PasswordReset, _: User = Depends(admin_user)):
+    if len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalı")
+    doc = await db.users.find_one({"id": id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
+    await db.users.update_one(
+        {"id": id}, {"$set": {"password_hash": hash_password(payload.password)}}
+    )
+    await db.sessions.delete_many({"user_id": id})
+    doc.pop("_id", None)
+    doc.pop("password_hash", None)
+    return User(**doc)
+
+
+@router.delete("/users/{id}")
+async def delete_user(id: str, admin: User = Depends(admin_user)):
+    if id == admin.id:
+        raise HTTPException(status_code=400, detail="Kendi hesabınızı silemezsiniz")
+    res = await db.users.delete_one({"id": id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
+    await db.sessions.delete_many({"user_id": id})
+    return {"ok": True}

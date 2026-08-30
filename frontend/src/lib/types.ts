@@ -54,8 +54,7 @@ export interface DiscountRequest {
   seen_by_admin: boolean;
 }
 
-export interface Stats {
-  products: number;
+export interface Stats {  products: number;
   pending: number;
   approved: number;
   rejected: number;
@@ -63,8 +62,38 @@ export interface Stats {
   avg_margin: number | null;
 }
 
-export interface PriceCode {
-  code: string;
+// backend/routers/reports.py karşılıkları
+export interface StaffRow {
+  staff_id: string;
+  staff_name: string;
+  total: number;
+  approved: number;
+  countered: number;
+  rejected: number;
+  pending: number;
+  discount_total: number;
+  avg_discount_pct: number;
+  avg_final_margin: number | null;
+}
+
+export interface MonthPoint {
+  month: string;
+  label: string;
+  requests: number;
+  granted: number;
+  discount_total: number;
+  avg_margin: number | null;
+}
+
+export interface MarginReport {
+  staff: StaffRow[];
+  monthly: MonthPoint[];
+  total_discount: number;
+  total_granted: number;
+  avg_discount_pct: number;
+}
+
+export interface PriceCode {  code: string;
   label: string;
   badge: string;
 }

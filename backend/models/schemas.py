@@ -38,6 +38,10 @@ class UserCreate(BaseModel):
     role: Role = "staff"
 
 
+class PasswordReset(BaseModel):
+    password: str
+
+
 # ---------- Products ----------
 class ProductBase(BaseModel):
     sku: str

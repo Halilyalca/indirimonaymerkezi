@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, LayoutDashboard, LogOut, Package, ShieldCheck, TicketPercent, Upload } from "lucide-react";
+import { BarChart3, Bell, LayoutDashboard, LogOut, Package, ShieldCheck, TicketPercent, Upload, Users } from "lucide-react";
 import { apiGet } from "@/lib/api";
 import { useMe, useSession } from "@/lib/session";
 import type { Stats, User } from "@/lib/types";
@@ -20,6 +20,8 @@ const NAV: NavItem[] = [
   { to: "/urunler", label: "Ürün & Fiyatlar", icon: Package },
   { to: "/talepler", label: "İndirim Talepleri", icon: TicketPercent },
   { to: "/yukleme", label: "Excel Yükleme", icon: Upload, adminOnly: true },
+  { to: "/rapor", label: "Marj Raporu", icon: BarChart3, adminOnly: true },
+  { to: "/personel", label: "Personel Yönetimi", icon: Users, adminOnly: true },
 ];
 
 export function useStats(enabled: boolean) {

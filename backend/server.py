@@ -61,10 +61,12 @@ async def get_status_checks():
 from routers.auth import router as auth_router
 from routers.products import router as products_router
 from routers.discounts import router as discounts_router
+from routers.reports import router as reports_router
 
 api_router.include_router(auth_router)
 api_router.include_router(products_router)
 api_router.include_router(discounts_router)
+api_router.include_router(reports_router)
 
 # Include the router in the main app
 app.include_router(api_router)
