@@ -1,3 +1,4 @@
+import { AlertTriangle, Check, X } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -5,7 +6,15 @@ import { apiErrorMessage, apiGet, apiPost } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import AppLayout from "@/components/AppLayout";
 import type { DiscountRequest, RequestStatus } from "@/lib/types";
-import { STATUS_LABELS, marginTone, pct, statusTone, tl } from "@/lib/types";
+import {
+  STATUS_LABELS,
+  USAGE_STATUS_LABELS,
+  isBelowCost,
+  marginTone,
+  pct,
+  statusTone,
+  tl,
+} from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -42,7 +51,7 @@ export default function Requests() {
     queryKey: ["requests"],
     queryFn: () => apiGet<DiscountRequest[]>("/requests"),
     enabled: Boolean(me),
-    refetchInterval: 15_000,
+    refetchInterval: 30_000,
   });
 
   const decide = useMutation({
@@ -72,6 +81,17 @@ export default function Requests() {
     onError: (err) => toast.error(apiErrorMessage(err, "İşlem tamamlanamadı")),
   });
 
+  const confirmUsage = useMutation({
+    mutationFn: (vars: { id: string; used: boolean }) =>
+      apiPost<DiscountRequest>(`/requests/${vars.id}/confirm-usage`, { used: vars.used }),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["requests"] });
+      qc.invalidateQueries({ queryKey: ["reports"] });
+      toast.success(vars.used ? "Kullanıldı olarak işaretlendi" : "Kullanılmadı olarak işaretlendi");
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "İşlem tamamlanamadı")),
+  });
+
   const rows = (requests ?? []).filter((r) => filter === "all" || r.status === filter);
 
   const openDetail = (r: DiscountRequest) => {
@@ -82,8 +102,8 @@ export default function Requests() {
 
   const counter = Number(counterPrice.replace(",", ".")) || 0;
   const counterMargin =
-    active && active.cost !== null && counter > 0
-      ? ((counter - active.cost) / counter) * 100
+    active && active.cost !== null && active.cost > 0 && counter > 0
+      ? ((counter - active.cost) / active.cost) * 100
       : null;
 
   return (
@@ -158,7 +178,8 @@ export default function Requests() {
                 {isAdmin && (
                   <div>
                     <p className="overline">Liste Marjı</p>
-                    <span className={`inline-block rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${marginTone(r.list_margin)}`}>
+                    <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${marginTone(r.list_margin)}`}>
+                      {isBelowCost(r.list_margin) && <AlertTriangle className="size-3" />}
                       {pct(r.list_margin)}
                     </span>
                   </div>
@@ -166,9 +187,18 @@ export default function Requests() {
                 {isAdmin && (
                   <div>
                     <p className="overline">Talep Marjı</p>
-                    <span className={`inline-block rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${marginTone(r.final_margin)}`} data-testid={`request-final-margin-${r.id}`}>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${marginTone(r.final_margin)}`}
+                      data-testid={`request-final-margin-${r.id}`}
+                    >
+                      {isBelowCost(r.final_margin) && <AlertTriangle className="size-3" />}
                       {pct(r.final_margin)}
                     </span>
+                    {isBelowCost(r.final_margin) && (
+                      <p className="mt-0.5 text-[11px] font-semibold text-red-600">
+                        Maliyetin altında!
+                      </p>
+                    )}
                   </div>
                 )}
                 {r.approved_price !== null && (
@@ -179,7 +209,63 @@ export default function Requests() {
                     </p>
                   </div>
                 )}
+                {r.usage_status && r.usage_status !== "awaiting" && (
+                  <div>
+                    <p className="overline">Kullanım</p>
+                    <span
+                      className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                        r.usage_status === "used"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-border bg-muted text-muted-foreground"
+                      }`}
+                      data-testid={`request-usage-status-${r.id}`}
+                    >
+                      {USAGE_STATUS_LABELS[r.usage_status]}
+                    </span>
+                  </div>
+                )}
+                {isAdmin && r.usage_status === "awaiting" && (
+                  <div>
+                    <p className="overline">Kullanım</p>
+                    <span
+                      className="inline-block rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
+                      data-testid={`request-usage-status-${r.id}`}
+                    >
+                      Personel Onayı Bekliyor
+                    </span>
+                  </div>
+                )}
               </div>
+
+              {!isAdmin && r.usage_status === "awaiting" && (
+                <div className="w-full rounded-md border border-amber-200 bg-amber-50 p-3 sm:w-auto">
+                  <p className="text-xs font-semibold text-amber-900">
+                    Müşteri bu fiyatı kullandı mı?
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      size="sm"
+                      className="bg-emerald-600 text-white hover:bg-emerald-700"
+                      disabled={confirmUsage.isPending}
+                      data-testid={`confirm-usage-used-btn-${r.id}`}
+                      onClick={() => confirmUsage.mutate({ id: r.id, used: true })}
+                    >
+                      <Check className="size-4" />
+                      Evet, Kullanıldı
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={confirmUsage.isPending}
+                      data-testid={`confirm-usage-not-used-btn-${r.id}`}
+                      onClick={() => confirmUsage.mutate({ id: r.id, used: false })}
+                    >
+                      <X className="size-4" />
+                      Hayır, Kullanılmadı
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               {isAdmin && r.status === "pending" && (
                 <div className="flex w-full flex-wrap gap-2 border-t border-border pt-4 sm:w-auto sm:border-0 sm:pt-0">
@@ -243,10 +329,22 @@ export default function Requests() {
                 onChange={(e) => setCounterPrice(e.target.value)}
               />
               {counterMargin !== null && (
-                <p className="text-xs text-muted-foreground" data-testid="counter-margin-preview">
-                  Bu tutarda kâr marjı:{" "}
-                  <span className="font-mono font-semibold">{counterMargin.toFixed(1)}%</span>
-                </p>
+                <div data-testid="counter-margin-preview">
+                  <p className="text-xs text-muted-foreground">
+                    Bu tutarda kâr marjı:{" "}
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono font-semibold ${marginTone(counterMargin)}`}
+                    >
+                      {counterMargin < 0 && <AlertTriangle className="size-3" />}
+                      {counterMargin.toFixed(1)}%
+                    </span>
+                  </p>
+                  {counterMargin < 0 && (
+                    <p className="mt-1 text-xs font-semibold text-red-600">
+                      ⚠ Bu tutar maliyetin altında, zarar demektir.
+                    </p>
+                  )}
+                </div>
               )}
             </div>
             <div className="space-y-2">

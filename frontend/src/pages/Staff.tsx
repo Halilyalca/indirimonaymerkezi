@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Trash2, UserPlus } from "lucide-react";
+import { Check, KeyRound, Trash2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiDelete, apiErrorMessage, apiGet, apiPost } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import AppLayout from "@/components/AppLayout";
-import type { Role, User } from "@/lib/types";
+import { DEPARTMENT_LABELS, DEPARTMENT_OPTIONS, type Department, type Role, type User } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -45,7 +45,8 @@ export default function Staff() {
   const qc = useQueryClient();
 
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [branchNo, setBranchNo] = useState("");
+  const [department, setDepartment] = useState<Department | "">("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("staff");
   const [resetTarget, setResetTarget] = useState<User | null>(null);
@@ -57,18 +58,49 @@ export default function Staff() {
     enabled: Boolean(isAdmin),
   });
 
+  const { data: pendingUsers } = useQuery<User[]>({
+    queryKey: ["pending-users"],
+    queryFn: () => apiGet<User[]>("/auth/pending-users"),
+    enabled: Boolean(isAdmin),
+  });
+
   const create = useMutation({
-    mutationFn: (vars: { name: string; email: string; password: string; role: Role }) =>
-      apiPost<User>("/auth/users", vars),
+    mutationFn: (vars: {
+      name: string;
+      password: string;
+      role: Role;
+      branch_no?: string;
+      department?: Department;
+    }) => apiPost<User>("/auth/users", vars),
     onSuccess: (user) => {
       qc.invalidateQueries({ queryKey: ["users"] });
       toast.success(`${user.name} eklendi`);
       setName("");
-      setEmail("");
+      setBranchNo("");
+      setDepartment("");
       setPassword("");
       setRole("staff");
     },
     onError: (err) => toast.error(apiErrorMessage(err, "Kullanıcı eklenemedi")),
+  });
+
+  const approve = useMutation({
+    mutationFn: (id: string) => apiPost<User>(`/auth/users/${id}/approve`),
+    onSuccess: (user) => {
+      qc.invalidateQueries({ queryKey: ["pending-users"] });
+      qc.invalidateQueries({ queryKey: ["users"] });
+      toast.success(`${user.name} onaylandı`);
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Onaylanamadı")),
+  });
+
+  const reject = useMutation({
+    mutationFn: (id: string) => apiPost<User>(`/auth/users/${id}/reject`),
+    onSuccess: (user) => {
+      qc.invalidateQueries({ queryKey: ["pending-users"] });
+      toast.success(`${user.name} reddedildi`);
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Reddedilemedi")),
   });
 
   const reset = useMutation({
@@ -108,7 +140,13 @@ export default function Staff() {
               className="mt-4 space-y-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                create.mutate({ name, email, password, role });
+                create.mutate({
+                  name,
+                  password,
+                  role,
+                  branch_no: role === "staff" ? branchNo : undefined,
+                  department: role === "staff" && department ? department : undefined,
+                });
               }}
             >
               <div className="space-y-2">
@@ -122,18 +160,39 @@ export default function Staff() {
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="new-email">E-posta</Label>
-                <Input
-                  id="new-email"
-                  type="email"
-                  required
-                  placeholder="ad@firma.com"
-                  data-testid="staff-email-input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
+              {role === "staff" && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="new-branch">Şube No</Label>
+                    <Input
+                      id="new-branch"
+                      required
+                      placeholder="Örn. 4"
+                      data-testid="staff-branch-input"
+                      value={branchNo}
+                      onChange={(e) => setBranchNo(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="new-department">Departman</Label>
+                    <Select
+                      value={department}
+                      onValueChange={(v: string) => setDepartment(v as Department)}
+                    >
+                      <SelectTrigger id="new-department" data-testid="staff-department-select">
+                        <SelectValue placeholder="Seçin" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DEPARTMENT_OPTIONS.map((d) => (
+                          <SelectItem key={d.value} value={d.value}>
+                            {d.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="new-password">Şifre (en az 6 karakter)</Label>
                 <Input
@@ -173,72 +232,133 @@ export default function Staff() {
             </form>
           </Card>
 
-          <Card className="p-0 overflow-hidden" data-testid="staff-list-card">
-            <div className="border-b border-border px-5 py-4">
-              <h2 className="font-heading text-lg font-bold">Kayıtlı Kullanıcılar</h2>
-              <p className="text-xs text-muted-foreground">{users?.length ?? 0} hesap</p>
-            </div>
-            {(users ?? []).length === 0 ? (
-              <p className="px-5 py-12 text-center text-sm text-muted-foreground" data-testid="staff-list-empty">
-                {isError ? "Kullanıcılar yüklenemedi." : "Kayıtlı kullanıcı yok."}
-              </p>
-            ) : (
-              <Table data-testid="staff-table">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Ad Soyad</TableHead>
-                    <TableHead>E-posta</TableHead>
-                    <TableHead>Rol</TableHead>
-                    <TableHead className="text-right">İşlem</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(users ?? []).map((u) => (
-                    <TableRow key={u.id} className="hover:bg-muted/60" data-testid={`staff-row-${u.email}`}>
-                      <TableCell className="font-medium">{u.name}</TableCell>
-                      <TableCell className="font-mono text-xs">{u.email}</TableCell>
-                      <TableCell>
-                        <span
-                          className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                            u.role === "admin"
-                              ? "border-sky-200 bg-sky-50 text-sky-800"
-                              : "border-border bg-muted text-muted-foreground"
-                          }`}
-                        >
-                          {ROLE_LABELS[u.role]}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            data-testid={`staff-reset-password-btn-${u.email}`}
-                            onClick={() => {
-                              setResetTarget(u);
-                              setNewPassword("");
-                            }}
-                          >
-                            <KeyRound className="size-4" />
-                            Şifre
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            disabled={u.id === me?.id || remove.isPending}
-                            data-testid={`staff-delete-btn-${u.email}`}
-                            onClick={() => remove.mutate(u.id)}
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
+          <div className="space-y-6">
+            {(pendingUsers ?? []).length > 0 && (
+              <Card className="p-0 overflow-hidden border-amber-200" data-testid="staff-pending-card">
+                <div className="border-b border-amber-200 bg-amber-50 px-5 py-4">
+                  <h2 className="font-heading text-lg font-bold text-amber-900">
+                    Onay Bekleyen Kayıtlar
+                  </h2>
+                  <p className="text-xs text-amber-700">
+                    {pendingUsers?.length ?? 0} yeni başvuru
+                  </p>
+                </div>
+                <Table data-testid="staff-pending-table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Ad Soyad</TableHead>
+                      <TableHead>Şube No</TableHead>
+                      <TableHead>Departman</TableHead>
+                      <TableHead className="text-right">İşlem</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {(pendingUsers ?? []).map((u) => (
+                      <TableRow key={u.id} data-testid={`pending-row-${u.id}`}>
+                        <TableCell className="font-medium">{u.name}</TableCell>
+                        <TableCell>{u.branch_no}</TableCell>
+                        <TableCell>{u.department ? DEPARTMENT_LABELS[u.department] : "—"}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              data-testid={`pending-approve-btn-${u.id}`}
+                              disabled={approve.isPending}
+                              onClick={() => approve.mutate(u.id)}
+                            >
+                              <Check className="size-4" />
+                              Onayla
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              data-testid={`pending-reject-btn-${u.id}`}
+                              disabled={reject.isPending}
+                              onClick={() => reject.mutate(u.id)}
+                            >
+                              <X className="size-4" />
+                              Reddet
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
             )}
-          </Card>
+
+            <Card className="p-0 overflow-hidden" data-testid="staff-list-card">
+              <div className="border-b border-border px-5 py-4">
+                <h2 className="font-heading text-lg font-bold">Kayıtlı Kullanıcılar</h2>
+                <p className="text-xs text-muted-foreground">{users?.length ?? 0} hesap</p>
+              </div>
+              {(users ?? []).length === 0 ? (
+                <p className="px-5 py-12 text-center text-sm text-muted-foreground" data-testid="staff-list-empty">
+                  {isError ? "Kullanıcılar yüklenemedi." : "Kayıtlı kullanıcı yok."}
+                </p>
+              ) : (
+                <Table data-testid="staff-table">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Ad Soyad</TableHead>
+                      <TableHead>Şube No</TableHead>
+                      <TableHead>Departman</TableHead>
+                      <TableHead>Rol</TableHead>
+                      <TableHead className="text-right">İşlem</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(users ?? []).map((u) => (
+                      <TableRow key={u.id} className="hover:bg-muted/60" data-testid={`staff-row-${u.id}`}>
+                        <TableCell className="font-medium">{u.name}</TableCell>
+                        <TableCell>{u.branch_no ?? "—"}</TableCell>
+                        <TableCell>
+                          {u.department ? DEPARTMENT_LABELS[u.department] : "—"}
+                        </TableCell>
+                        <TableCell>
+                          <span
+                            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                              u.role === "admin"
+                                ? "border-sky-200 bg-sky-50 text-sky-800"
+                                : "border-border bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {ROLE_LABELS[u.role]}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              data-testid={`staff-reset-password-btn-${u.id}`}
+                              onClick={() => {
+                                setResetTarget(u);
+                                setNewPassword("");
+                              }}
+                            >
+                              <KeyRound className="size-4" />
+                              Şifre
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              disabled={u.id === me?.id || remove.isPending}
+                              data-testid={`staff-delete-btn-${u.id}`}
+                              onClick={() => remove.mutate(u.id)}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </Card>
+          </div>
         </div>
       )}
 
@@ -247,7 +367,7 @@ export default function Staff() {
           <DialogHeader>
             <DialogTitle>Şifre Belirle</DialogTitle>
             <DialogDescription>
-              {resetTarget?.name} · {resetTarget?.email}
+              {resetTarget?.name} · Şube {resetTarget?.branch_no ?? "—"}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">

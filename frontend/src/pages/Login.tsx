@@ -5,31 +5,52 @@ import { ShieldCheck, TrendingUp, Users } from "lucide-react";
 import { toast } from "sonner";
 import { apiErrorMessage, apiPost } from "@/lib/api";
 import { useMe, useSession } from "@/lib/session";
-import type { User } from "@/lib/types";
+import { DEPARTMENT_OPTIONS, type Department, type User } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const HIGHLIGHTS = [
-  { icon: TrendingUp, text: "12 fiyat kodunda anlık kâr marjı görünürlüğü" },
+  { icon: TrendingUp, text: "Tüm fiyat kodları tek ekranda" },
   { icon: Users, text: "Personel talebi → yönetici onayı tek akışta" },
-  { icon: ShieldCheck, text: "Maliyet verisi personele asla gösterilmez" },
+  { icon: ShieldCheck, text: "Tek tuşla fiyat talebi ve onayı" },
 ];
 
 export default function Login() {
   const navigate = useNavigate();
   const { data: me } = useMe();
   const { beginSession } = useSession();
-  const [email, setEmail] = useState("");
+  const [accountType, setAccountType] = useState<"staff" | "admin">("staff");
+
+  // personel alanları
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [branchNo, setBranchNo] = useState("");
+  const [department, setDepartment] = useState<Department | "">("");
+
+  // yönetici alanları
+  const [adminName, setAdminName] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
 
   useEffect(() => {
     if (me) navigate("/", { replace: true });
   }, [me, navigate]);
 
   const login = useMutation({
-    mutationFn: (vars: { email: string; password: string }) =>
-      apiPost<User>("/auth/login", vars),
+    mutationFn: (vars: {
+      name: string;
+      password: string;
+      branch_no?: string;
+      department?: Department;
+    }) => apiPost<User>("/auth/login", vars),
     onSuccess: async (user) => {
       await beginSession(user);
       toast.success(`Hoş geldiniz, ${user.name}`);
@@ -38,11 +59,20 @@ export default function Login() {
     onError: (err) => toast.error(apiErrorMessage(err, "Giriş yapılamadı")),
   });
 
-  const quick = (e: string, p: string) => {
-    setEmail(e);
-    setPassword(p);
-    login.mutate({ email: e, password: p });
-  };
+  const register = useMutation({
+    mutationFn: (vars: {
+      name: string;
+      password: string;
+      branch_no: string;
+      department: Department;
+    }) => apiPost<User>("/auth/register", vars),
+    onSuccess: () => {
+      toast.success("Kaydınız alındı. Yöneticinizin onayından sonra giriş yapabilirsiniz.");
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Kayıt oluşturulamadı")),
+  });
+
+  const staffFieldsValid = Boolean(name.trim() && password && branchNo.trim() && department);
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[1.05fr_1fr]" data-testid="login-page">
@@ -84,73 +114,160 @@ export default function Login() {
         <div className="w-full max-w-[400px] rise-in">
           <h1 className="font-heading text-3xl font-bold tracking-tight">Giriş Yap</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Kurumsal hesabınızla oturum açın.
+            Hesap türünüzü seçip bilgilerinizi girin.
           </p>
 
-          <form
-            className="mt-8 space-y-5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              login.mutate({ email, password });
-            }}
+          <Tabs
+            className="mt-6"
+            value={accountType}
+            onValueChange={(v) => setAccountType(v as "staff" | "admin")}
           >
-            <div className="space-y-2">
-              <Label htmlFor="email">E-posta</Label>
-              <Input
-                id="email"
-                type="email"
-                required
-                autoComplete="username"
-                placeholder="ad@firma.com"
-                data-testid="login-email-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Şifre</Label>
-              <Input
-                id="password"
-                type="password"
-                required
-                autoComplete="current-password"
-                placeholder="••••••••"
-                data-testid="login-password-input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={login.isPending}
-              data-testid="login-submit-button"
-            >
-              {login.isPending ? "Giriş yapılıyor…" : "Oturum Aç"}
-            </Button>
-          </form>
+            <TabsList className="w-full">
+              <TabsTrigger value="staff" className="flex-1" data-testid="tab-staff">
+                Personel
+              </TabsTrigger>
+              <TabsTrigger value="admin" className="flex-1" data-testid="tab-admin">
+                Yönetici
+              </TabsTrigger>
+            </TabsList>
 
-          <div className="mt-8 rounded-lg border border-border bg-card p-4">
-            <p className="overline">Hızlı Demo Girişi</p>
-            <div className="mt-3 grid gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="role-switch-admin-btn"
-                onClick={() => quick("patron@firma.com", "Admin123!")}
+            <TabsContent value="staff" className="mt-6">
+              <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (department) {
+                    login.mutate({ name, password, branch_no: branchNo, department });
+                  }
+                }}
               >
-                Yönetici olarak gir — patron@firma.com
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="role-switch-staff-btn"
-                onClick={() => quick("ayse@firma.com", "Staff123!")}
+                <div className="space-y-2">
+                  <Label htmlFor="staff-name">Ad Soyad</Label>
+                  <Input
+                    id="staff-name"
+                    required
+                    placeholder="Örn. Ayşe Demir"
+                    data-testid="login-name-input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="staff-password">Şifre</Label>
+                  <Input
+                    id="staff-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    data-testid="login-password-input"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="staff-branch">Şube No</Label>
+                    <Input
+                      id="staff-branch"
+                      required
+                      placeholder="Örn. 4"
+                      data-testid="login-branch-input"
+                      value={branchNo}
+                      onChange={(e) => setBranchNo(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="staff-department">Departman</Label>
+                    <Select
+                      value={department}
+                      onValueChange={(v: string) => setDepartment(v as Department)}
+                    >
+                      <SelectTrigger id="staff-department" data-testid="login-department-select">
+                        <SelectValue placeholder="Seçin" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DEPARTMENT_OPTIONS.map((d) => (
+                          <SelectItem key={d.value} value={d.value}>
+                            {d.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <Button
+                    type="submit"
+                    disabled={login.isPending || !staffFieldsValid}
+                    data-testid="login-submit-button"
+                  >
+                    {login.isPending ? "Giriş yapılıyor…" : "Giriş Yap"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={register.isPending || !staffFieldsValid}
+                    data-testid="register-submit-button"
+                    onClick={() => {
+                      if (department) {
+                        register.mutate({ name, password, branch_no: branchNo, department });
+                      }
+                    }}
+                  >
+                    {register.isPending ? "Kaydediliyor…" : "Kayıt Ol"}
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  İlk kez giriş yapıyorsanız "Kayıt Ol"a basın; yöneticiniz onayladıktan sonra
+                  aynı bilgilerle "Giriş Yap" ile içeri girebilirsiniz.
+                </p>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="admin" className="mt-6">
+              <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  login.mutate({ name: adminName, password: adminPassword });
+                }}
               >
-                Personel olarak gir — ayse@firma.com
-              </Button>
-            </div>
-          </div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-name">Ad Soyad</Label>
+                  <Input
+                    id="admin-name"
+                    required
+                    placeholder="Örn. Ahmet Yılmaz"
+                    data-testid="login-admin-name-input"
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-password">Şifre</Label>
+                  <Input
+                    id="admin-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    data-testid="login-admin-password-input"
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={login.isPending}
+                  data-testid="login-admin-submit-button"
+                >
+                  {login.isPending ? "Giriş yapılıyor…" : "Oturum Aç"}
+                </Button>
+              </form>
+            </TabsContent>
+          </Tabs>
         </div>
       </div>
     </div>

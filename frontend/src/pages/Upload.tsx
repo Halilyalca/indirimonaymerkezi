@@ -49,12 +49,12 @@ export default function Upload() {
                 {fileName || ".xlsx veya .csv dosyanızı seçin"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                İlk satır başlık satırı olmalı; ürün kodu zorunludur.
+                İlk satır başlık satırı olmalı; ürün kodu zorunludur. (.xlsx, .xls, .csv)
               </p>
               <input
                 ref={inputRef}
                 type="file"
-                accept=".xlsx,.xlsm,.csv"
+                accept=".xlsx,.xlsm,.xls,.csv"
                 className="hidden"
                 data-testid="excel-upload-file-input"
                 onChange={(e) => {
@@ -132,16 +132,24 @@ export default function Upload() {
               Şablonu İndir (.xlsx)
             </a>
             <div className="mt-6 space-y-1.5">
-              {["urun_kodu", "urun_adi", "kategori", "maliyet"].map((h) => (
-                <div key={h} className="flex items-center gap-2 font-mono text-xs">
-                  <span className="rounded bg-slate-900 px-2 py-0.5 text-white">{h}</span>
-                  <span className="text-muted-foreground">zorunlu / önerilen</span>
+              {[
+                { key: "Stok Kodu", hint: "zorunlu" },
+                { key: "Stok Adı", hint: "zorunlu" },
+                { key: "KDV Dahil maliyet", hint: "marj hesaplamasında kullanılır" },
+                { key: "Maliyet ALIŞ-CİRO Kdv Hariç", hint: "opsiyonel / referans" },
+              ].map((h) => (
+                <div key={h.key} className="flex items-center gap-2 font-mono text-xs">
+                  <span className="rounded bg-slate-900 px-2 py-0.5 text-white">{h.key}</span>
+                  <span className="text-muted-foreground">{h.hint}</span>
                 </div>
               ))}
-              <div className="flex flex-wrap gap-1.5 pt-2">
+              <p className="pt-2 text-xs text-muted-foreground">
+                Ayrıca 12 satış fiyat kodu sütunu (Stok Kodu/Adı'ndan sonra bu sırayla):
+              </p>
+              <div className="flex flex-wrap gap-1.5">
                 {PRICE_CODES.map((c) => (
                   <span key={c.code} className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[11px]">
-                    {c.badge.toLowerCase().replace(/\s/g, "")}
+                    {c.badge}
                   </span>
                 ))}
               </div>

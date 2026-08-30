@@ -5,6 +5,8 @@ import Dashboard from "@/pages/Dashboard";
 import Products from "@/pages/Products";
 import Requests from "@/pages/Requests";
 import Upload from "@/pages/Upload";
+import StockUpload from "@/pages/StockUpload";
+import DiscountSettings from "@/pages/DiscountSettings";
 import Staff from "@/pages/Staff";
 import Reports from "@/pages/Reports";
 
@@ -18,6 +20,8 @@ export default function App() {
         <Route path="/urunler" element={<Products />} />
         <Route path="/talepler" element={<Requests />} />
         <Route path="/yukleme" element={<Upload />} />
+        <Route path="/stok-yukleme" element={<StockUpload />} />
+        <Route path="/iskonto-ayarlari" element={<DiscountSettings />} />
         <Route path="/personel" element={<Staff />} />
         <Route path="/rapor" element={<Reports />} />
         <Route path="*" element={<Dashboard />} />

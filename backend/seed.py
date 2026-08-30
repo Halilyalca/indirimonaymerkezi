@@ -11,10 +11,11 @@ from lib.db import db
 from lib.pricing import CODE_KEYS
 from models.schemas import Product, User
 
+# (ad soyad, rol, şube no, departman, şifre)
 USERS = [
-    ("patron@firma.com", "Ahmet Yılmaz", "admin", "Admin123!"),
-    ("ayse@firma.com", "Ayşe Demir", "staff", "Staff123!"),
-    ("mehmet@firma.com", "Mehmet Kaya", "staff", "Staff123!"),
+    ("halil.yalca", "admin", None, None, "Elam2023+"),
+    ("Ayşe Demir", "staff", "1", "beyaz_esya", "Staff123!"),
+    ("Mehmet Kaya", "staff", "1", "televizyon", "Staff123!"),
 ]
 
 # (sku, ad, kategori, maliyet, peşin fiyat)
@@ -39,33 +40,39 @@ PRODUCTS = [
     ("PMP-9002", "Yüksek Basınçlı Yıkama Makinesi", "Temizlik", 12200, 16400),
 ]
 
-# fiyat kodu -> peşin fiyat üzerine çarpan
+# fiyat kodu -> peşin fiyat üzerine çarpan (yalnızca demo ürünler için; gerçek fiyatlar
+# Excel yüklemesiyle gelecek)
 MULTIPLIERS = {
-    "pesin": 1.0,
-    "kredi_karti": 1.03,
-    "taksit": 1.07,
+    "ps": 1.0,
+    "kk_taksit": 1.03,
     "uc_arti_uc": 1.09,
-    "bes_tp": 1.11,
-    "on_tp": 1.15,
-    "onbes_tp": 1.19,
-    "yirmi_tp": 1.24,
-    "on_tk": 1.13,
-    "onbes_tk": 1.17,
+    "bes_tp1": 1.11,
+    "on_tp1": 1.15,
+    "on_taksit": 1.13,
+    "onbes_tp1": 1.19,
+    "onbes_taksit": 1.17,
+    "yirmi_tp2": 1.24,
     "yirmi_tk": 1.22,
     "alti_arti_on": 1.2,
+    "pesin": 1.0,
 }
 
 
 async def main() -> None:
-    await db.users.create_index("email", unique=True)
     await db.products.create_index("sku", unique=True)
 
-    for email, name, role, password in USERS:
-        if await db.users.find_one({"email": email}):
+    for name, role, branch_no, department, password in USERS:
+        if await db.users.find_one({"name": name}):
             continue
-        user = User(email=email, name=name, role=role)  # type: ignore[arg-type]
+        user = User(
+            name=name,
+            role=role,  # type: ignore[arg-type]
+            branch_no=branch_no,
+            department=department,  # type: ignore[arg-type]
+            status="active",
+        )
         await db.users.insert_one({**user.model_dump(), "password_hash": hash_password(password)})
-        print(f"kullanıcı eklendi: {email} / {password}")
+        print(f"kullanıcı eklendi: {name} / {password}")
 
     for sku, name, category, cost, base in PRODUCTS:
         prices = {k: round(base * MULTIPLIERS[k], 2) for k in CODE_KEYS}

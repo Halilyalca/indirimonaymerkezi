@@ -11,7 +11,7 @@ from lib.auth import (
     verify_password,
 )
 from lib.db import db
-from models.schemas import LoginInput, PasswordReset, User, UserCreate
+from models.schemas import LoginInput, PasswordReset, RegisterInput, User, UserCreate
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -28,11 +28,52 @@ def _set_cookie(response: Response, token: str) -> None:
     )
 
 
+@router.post("/register", response_model=User)
+async def register(payload: RegisterInput):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Ad Soyad gerekli")
+    if len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalı")
+    existing = await db.users.find_one(
+        {
+            "name": {"$regex": f"^{name}$", "$options": "i"},
+            "branch_no": payload.branch_no,
+            "department": payload.department,
+        }
+    )
+    if existing:
+        raise HTTPException(
+            status_code=409, detail="Bu bilgilerle zaten bir kayıt/başvuru mevcut"
+        )
+    user = User(
+        name=name,
+        role="staff",
+        branch_no=payload.branch_no,
+        department=payload.department,
+        status="pending",
+    )
+    doc = user.model_dump()
+    doc["password_hash"] = hash_password(payload.password)
+    await db.users.insert_one(doc)
+    return user
+
+
 @router.post("/login", response_model=User)
 async def login(payload: LoginInput, response: Response):
-    doc = await db.users.find_one({"email": payload.email.lower()})
+    name = payload.name.strip()
+    query: dict = {"name": {"$regex": f"^{name}$", "$options": "i"}}
+    if payload.branch_no is not None:
+        query["branch_no"] = payload.branch_no
+    if payload.department is not None:
+        query["department"] = payload.department
+    doc = await db.users.find_one(query)
     if not doc or not verify_password(payload.password, doc.get("password_hash", "")):
-        raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı")
+        raise HTTPException(status_code=401, detail="Bilgiler hatalı")
+    if doc.get("status") == "pending":
+        raise HTTPException(status_code=403, detail="Hesabınız yönetici onayı bekliyor")
+    if doc.get("status") == "rejected":
+        raise HTTPException(status_code=403, detail="Hesap başvurunuz reddedildi")
     token = await create_session(doc["id"])
     _set_cookie(response, token)
     doc.pop("_id", None)
@@ -59,7 +100,7 @@ async def me(user: User = Depends(current_user)):
 
 @router.get("/users", response_model=list[User])
 async def list_users(_: User = Depends(admin_user)):
-    docs = await db.users.find().to_list(500)
+    docs = await db.users.find({"status": "active"}).to_list(500)
     out = []
     for d in docs:
         d.pop("_id", None)
@@ -68,14 +109,60 @@ async def list_users(_: User = Depends(admin_user)):
     return out
 
 
+@router.get("/pending-users", response_model=list[User])
+async def list_pending_users(_: User = Depends(admin_user)):
+    docs = await db.users.find({"status": "pending"}).sort("created_at", 1).to_list(500)
+    out = []
+    for d in docs:
+        d.pop("_id", None)
+        d.pop("password_hash", None)
+        out.append(User(**d))
+    return out
+
+
+@router.post("/users/{id}/approve", response_model=User)
+async def approve_user(id: str, _: User = Depends(admin_user)):
+    doc = await db.users.find_one({"id": id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
+    await db.users.update_one({"id": id}, {"$set": {"status": "active"}})
+    doc["status"] = "active"
+    doc.pop("_id", None)
+    doc.pop("password_hash", None)
+    return User(**doc)
+
+
+@router.post("/users/{id}/reject", response_model=User)
+async def reject_user(id: str, _: User = Depends(admin_user)):
+    doc = await db.users.find_one({"id": id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
+    await db.users.update_one({"id": id}, {"$set": {"status": "rejected"}})
+    await db.sessions.delete_many({"user_id": id})
+    doc["status"] = "rejected"
+    doc.pop("_id", None)
+    doc.pop("password_hash", None)
+    return User(**doc)
+
+
 @router.post("/users", response_model=User)
 async def create_user(payload: UserCreate, _: User = Depends(admin_user)):
-    email = payload.email.lower()
-    if await db.users.find_one({"email": email}):
-        raise HTTPException(status_code=409, detail="Bu e-posta zaten kayıtlı")
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Ad Soyad gerekli")
     if len(payload.password) < 6:
         raise HTTPException(status_code=400, detail="Şifre en az 6 karakter olmalı")
-    user = User(email=email, name=payload.name, role=payload.role)
+    if payload.role == "staff" and (not payload.branch_no or not payload.department):
+        raise HTTPException(
+            status_code=400, detail="Personel için şube no ve departman gerekli"
+        )
+    user = User(
+        name=name,
+        role=payload.role,
+        branch_no=payload.branch_no if payload.role == "staff" else None,
+        department=payload.department if payload.role == "staff" else None,
+        status="active",
+    )
     doc = user.model_dump()
     doc["password_hash"] = hash_password(payload.password)
     await db.users.insert_one(doc)
