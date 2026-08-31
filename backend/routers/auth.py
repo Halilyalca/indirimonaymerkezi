@@ -67,7 +67,11 @@ async def login(payload: LoginInput, response: Response):
         query["branch_no"] = payload.branch_no
     if payload.department is not None:
         query["department"] = payload.department
+
     doc = await db.users.find_one(query)
+    if doc is None and (payload.branch_no is not None or payload.department is not None):
+        doc = await db.users.find_one({"name": {"$regex": f"^{name}$", "$options": "i"}})
+
     if not doc or not verify_password(payload.password, doc.get("password_hash", "")):
         raise HTTPException(status_code=401, detail="Bilgiler hatalı")
     if doc.get("status") == "pending":

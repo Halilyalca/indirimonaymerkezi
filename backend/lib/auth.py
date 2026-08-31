@@ -1,76 +1,97 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
-
-from fastapi import Cookie, HTTPException
 from typing import Optional
+
+from fastapi import Depends, HTTPException, Request
+from passlib.context import CryptContext
 
 from lib.db import db
 from models.schemas import User
 
 COOKIE_NAME = "sid"
-SESSION_DAYS = 14
+SESSION_DAYS = 7
+
+_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def _legacy_hash_password(password: str, salt: str) -> str:
+    return hashlib.sha256(f"{salt}{password}".encode("utf-8")).hexdigest()
 
 
 def hash_password(password: str) -> str:
-    salt = secrets.token_hex(8)
-    digest = hashlib.sha256((salt + password).encode()).hexdigest()
-    return f"{salt}${digest}"
+    return _pwd_context.hash(password)
 
 
-def verify_password(password: str, stored: str) -> bool:
-    try:
-        salt, digest = stored.split("$", 1)
-    except ValueError:
+def verify_password(password: str, password_hash: str) -> bool:
+    if not password_hash:
         return False
-    return hashlib.sha256((salt + password).encode()).hexdigest() == digest
+
+    if password_hash.count("$") == 1 and password_hash.split("$", 1)[0]:
+        # Legacy format: salt$sha256(salt + password)
+        salt, legacy_hash = password_hash.split("$", 1)
+        return _legacy_hash_password(password, salt) == legacy_hash
+
+    try:
+        return _pwd_context.verify(password, password_hash)
+    except Exception:
+        return False
 
 
-async def create_session(user_id: str) -> str:
+async def create_session(user_id: str, *, days: int = SESSION_DAYS) -> str:
     token = secrets.token_urlsafe(32)
-    await db.sessions.insert_one(
-        {
-            "token": token,
-            "user_id": user_id,
-            "expires_at": datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS),
-        }
-    )
+    expires_at = datetime.now(timezone.utc) + timedelta(days=days)
+    await db.sessions.delete_many({"user_id": user_id})
+    await db.sessions.insert_one({
+        "token": token,
+        "user_id": user_id,
+        "expires_at": expires_at,
+    })
     return token
 
 
 async def destroy_session(token: str) -> None:
-    await db.sessions.delete_one({"token": token})
+    await db.sessions.delete_many({"token": token})
 
 
-async def optional_user(sid: Optional[str] = Cookie(default=None)) -> Optional[User]:
-    if not sid:
+async def _read_user_from_cookie(request: Request) -> Optional[User]:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
         return None
-    session = await db.sessions.find_one({"token": sid})
+
+    session = await db.sessions.find_one({"token": token})
     if not session:
         return None
-    expires = session.get("expires_at")
-    if isinstance(expires, datetime):
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=timezone.utc)
-        if expires < datetime.now(timezone.utc):
+
+    expires_at = session.get("expires_at")
+    if expires_at is not None:
+        if isinstance(expires_at, datetime):
+            expires_at_dt = expires_at
+        else:
+            expires_at_dt = datetime.fromisoformat(expires_at)
+        if expires_at_dt.tzinfo is None:
+            expires_at_dt = expires_at_dt.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) > expires_at_dt:
+            await db.sessions.delete_one({"_id": session.get("_id")})
             return None
-    doc = await db.users.find_one({"id": session["user_id"]})
-    if not doc:
+
+    user_doc = await db.users.find_one({"id": session.get("user_id")})
+    if not user_doc:
         return None
-    doc.pop("_id", None)
-    doc.pop("password_hash", None)
-    return User(**doc)
+
+    user_doc.pop("_id", None)
+    user_doc.pop("password_hash", None)
+    return User(**user_doc)
 
 
-async def current_user(sid: Optional[str] = Cookie(default=None)) -> User:
-    user = await optional_user(sid)
-    if not user:
-        raise HTTPException(status_code=401, detail="Oturum bulunamadı")
+async def current_user(request: Request) -> User:
+    user = await _read_user_from_cookie(request)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Oturumunuz geçersiz veya süresi dolmuş")
     return user
 
 
-async def admin_user(sid: Optional[str] = Cookie(default=None)) -> User:
-    user = await current_user(sid)
+async def admin_user(user: User = Depends(current_user)) -> User:
     if user.role != "admin":
-        raise HTTPException(status_code=403, detail="Bu işlem için yönetici yetkisi gerekir")
+        raise HTTPException(status_code=403, detail="Yönetici yetkisi gerekli")
     return user

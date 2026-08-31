@@ -1,0 +1,12 @@
+{
+  "name": "İndirim Onay Merkezi",
+  "short_name": "İndirim Onay",
+  "description": "Personel indirim talep ve onay platformu — fiyat & marj yönetimi.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#0284C7",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
