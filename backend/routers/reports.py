@@ -1,9 +1,10 @@
-"""Yönetici raporları: personel bazlı indirim etkisi + aylık seri."""
+"""Yönetici raporları: personel bazlı indirim etkisi + aylık seri + Excel dışa aktarma."""
 
+import io
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 
 from lib.auth import admin_user
@@ -58,13 +59,7 @@ def _aware(value: object) -> datetime:
     return datetime.now(timezone.utc)
 
 
-@router.get("/margin", response_model=MarginReport)
-async def margin_report(
-    _: User = Depends(admin_user),
-    start: str | None = Query(None, description="YYYY-MM-DD, dahil"),
-    end: str | None = Query(None, description="YYYY-MM-DD, dahil"),
-    staff_id: str | None = Query(None, description="Sadece bu personelin talepleri"),
-):
+def _build_query(start: str | None, end: str | None, staff_id: str | None) -> dict:
     query: dict = {}
     range_filter: dict = {}
     if start:
@@ -79,7 +74,15 @@ async def margin_report(
         query["created_at"] = range_filter
     if staff_id:
         query["staff_id"] = staff_id
+    return query
 
+
+async def _compute_margin_report(
+    start: str | None, end: str | None, staff_id: str | None
+) -> MarginReport:
+    """/reports/margin (JSON) ve /reports/margin/export (Excel) tarafından ortak
+    kullanılan hesaplama — iki yerde aynı mantığın kopyalanmasını önler."""
+    query = _build_query(start, end, staff_id)
     docs = await db.discount_requests.find(query).to_list(5000)
 
     staff_acc: dict[str, dict] = defaultdict(
@@ -193,4 +196,86 @@ async def margin_report(
         avg_discount_pct=round(sum(all_pcts) / len(all_pcts), 2) if all_pcts else 0.0,
         range_start=start,
         range_end=end,
+    )
+
+
+@router.get("/margin", response_model=MarginReport)
+async def margin_report(
+    _: User = Depends(admin_user),
+    start: str | None = Query(None, description="YYYY-MM-DD, dahil"),
+    end: str | None = Query(None, description="YYYY-MM-DD, dahil"),
+    staff_id: str | None = Query(None, description="Sadece bu personelin talepleri"),
+):
+    return await _compute_margin_report(start, end, staff_id)
+
+
+@router.get("/margin/export")
+async def export_margin_report(
+    _: User = Depends(admin_user),
+    start: str | None = Query(None),
+    end: str | None = Query(None),
+    staff_id: str | None = Query(None),
+):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    report = await _compute_margin_report(start, end, staff_id)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Personel Özeti"
+
+    range_label = (
+        f"{report.range_start or 'başlangıç'} — {report.range_end or 'bugün'}"
+        if (report.range_start or report.range_end)
+        else "Tüm Zamanlar"
+    )
+    ws.append([f"Marj Raporu — {range_label}"])
+    ws["A1"].font = Font(bold=True, size=13)
+    ws.append([])
+
+    headers = [
+        "Personel", "Toplam Talep", "Onaylanan", "Karşı Teklif", "Reddedilen", "Bekleyen",
+        "Verilen İndirim (₺)", "Ort. İndirim (%)", "Ort. Marj (%)", "Ort. Marj Kaybı (puan)",
+    ]
+    ws.append(headers)
+    for cell in ws[3]:
+        cell.font = Font(bold=True)
+
+    for s in report.staff:
+        ws.append(
+            [
+                s.staff_name, s.total, s.approved, s.countered, s.rejected, s.pending,
+                round(s.discount_total, 2), round(s.avg_discount_pct, 2),
+                round(s.avg_final_margin, 2) if s.avg_final_margin is not None else None,
+                round(s.avg_margin_loss_pct, 2) if s.avg_margin_loss_pct is not None else None,
+            ]
+        )
+
+    ws.append([])
+    ws.append(["TOPLAM", None, None, None, None, None, round(report.total_discount, 2),
+               round(report.avg_discount_pct, 2), None, None])
+    ws[f"A{ws.max_row}"].font = Font(bold=True)
+
+    for col, width in zip("ABCDEFGHIJ", [22, 12, 11, 12, 11, 10, 18, 14, 12, 18]):
+        ws.column_dimensions[col].width = width
+
+    ws2 = wb.create_sheet("Aylık Özet")
+    ws2.append(["Ay", "Talep", "Onaylanan", "Verilen İndirim (₺)", "Ort. Marj (%)"])
+    for cell in ws2[1]:
+        cell.font = Font(bold=True)
+    for m in report.monthly:
+        ws2.append(
+            [m.label, m.requests, m.granted, round(m.discount_total, 2),
+             round(m.avg_margin, 2) if m.avg_margin is not None else None]
+        )
+    for col, width in zip("ABCDE", [14, 10, 12, 18, 12]):
+        ws2.column_dimensions[col].width = width
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="marj-raporu.xlsx"'},
     )

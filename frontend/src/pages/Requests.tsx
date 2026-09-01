@@ -33,6 +33,7 @@ import {
 const FILTERS: { value: string; label: string }[] = [
   { value: "all", label: "Tümü" },
   { value: "pending", label: "Bekleyen" },
+  { value: "usage_awaiting", label: "Personel Onayı Bekliyor" },
   { value: "approved", label: "Onaylanan" },
   { value: "countered", label: "Karşı Teklif" },
   { value: "rejected", label: "Reddedilen" },
@@ -92,7 +93,11 @@ export default function Requests() {
     onError: (err) => toast.error(apiErrorMessage(err, "İşlem tamamlanamadı")),
   });
 
-  const rows = (requests ?? []).filter((r) => filter === "all" || r.status === filter);
+  const rows = (requests ?? []).filter((r) => {
+    if (filter === "all") return true;
+    if (filter === "usage_awaiting") return r.usage_status === "awaiting";
+    return r.status === filter;
+  });
 
   const openDetail = (r: DiscountRequest) => {
     setActive(r);
@@ -144,7 +149,19 @@ export default function Requests() {
                   </span>
                   <span className="font-mono text-xs text-muted-foreground">{r.product_sku}</span>
                 </div>
-                <p className="mt-2 font-heading text-base font-bold">{r.product_name}</p>
+                <p className="mt-2 font-heading text-base font-bold">
+                  {r.items && r.items.length > 0 ? `Sepet (${r.items.length} ürün)` : r.product_name}
+                </p>
+                {r.items && r.items.length > 0 && (
+                  <ul className="mt-1.5 space-y-1 rounded-md border border-border bg-muted/40 p-2" data-testid={`request-basket-items-${r.id}`}>
+                    {r.items.map((it) => (
+                      <li key={it.product_id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate">{it.product_name} <span className="text-muted-foreground">({it.price_code_label})</span></span>
+                        <span className="shrink-0 font-mono font-medium">{tl(it.list_price)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {r.staff_name}
                   {r.customer_name ? ` · Müşteri: ${r.customer_name}` : ""} ·{" "}
@@ -305,7 +322,9 @@ export default function Requests() {
           <DialogHeader>
             <DialogTitle>Karşı Teklif / Yeni Tutar</DialogTitle>
             <DialogDescription>
-              {active?.product_name} · {active?.price_code_label}
+              {active?.items && active.items.length > 0
+                ? `Sepet (${active.items.length} ürün)`
+                : `${active?.product_name} · ${active?.price_code_label}`}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

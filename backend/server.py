@@ -44,6 +44,7 @@ async def _ensure_indexes() -> None:
         await db.discount_requests.create_index("status")
         await db.discount_requests.create_index([("created_at", -1)])
         await db.users.create_index("name")
+        await db.audit_log.create_index([("created_at", -1)])
     except Exception as exc:  # pragma: no cover
         logger.warning("Index oluşturulamadı: %s", exc)
 

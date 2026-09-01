@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Package, Search, Trash2, TicketPercent } from "lucide-react";
+import { AlertTriangle, Package, Search, ShoppingCart, Trash2, TicketPercent, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiDelete, apiErrorMessage, apiGet, apiPost } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -52,6 +52,11 @@ interface Target {
   code: string;
 }
 
+interface BasketItem {
+  product: Product;
+  code: string;
+}
+
 const ALL_DEPARTMENTS = "__tumu__";
 
 // Ürünün kategori metnini (Excel'den serbest metin) departman etiketiyle karşılaştırır
@@ -71,6 +76,12 @@ export default function Products() {
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [deleteAllText, setDeleteAllText] = useState("");
   const [stockDetail, setStockDetail] = useState<Product | null>(null);
+  // Birden fazla ürünü tek toplam fiyatla talep etmek için "sepet"
+  const [basket, setBasket] = useState<BasketItem[]>([]);
+  const [basketDialogOpen, setBasketDialogOpen] = useState(false);
+  const [basketRequestedPrice, setBasketRequestedPrice] = useState("");
+  const [basketCustomer, setBasketCustomer] = useState("");
+  const [basketReason, setBasketReason] = useState("");
   // Departman filtresi: personel varsayılan olarak kendi departmanını görür, ama
   // başka bir bölüme destek olmak isterse değiştirebilir. Admin varsayılan "Tümü".
   const [deptFilter, setDeptFilter] = useState<string>(ALL_DEPARTMENTS);
@@ -124,6 +135,26 @@ export default function Products() {
     onError: (err) => toast.error(apiErrorMessage(err, "Talep oluşturulamadı")),
   });
 
+  const createBasketRequest = useMutation({
+    mutationFn: (vars: {
+      items: { product_id: string; price_code: string }[];
+      requested_price: number;
+      customer_name: string;
+      reason: string;
+    }) => apiPost<DiscountRequest>("/requests/basket", vars),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["requests"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+      toast.success("Sepet talebi yöneticiye gönderildi");
+      setBasket([]);
+      setBasketDialogOpen(false);
+      setBasketRequestedPrice("");
+      setBasketCustomer("");
+      setBasketReason("");
+    },
+    onError: (err) => toast.error(apiErrorMessage(err, "Sepet talebi oluşturulamadı")),
+  });
+
   const deleteProduct = useMutation({
     mutationFn: (id: string) => apiDelete<{ ok: boolean }>(`/products/${id}`),
     onSuccess: (_data, id) => {
@@ -161,6 +192,28 @@ export default function Products() {
   const requested = Number(requestedPrice.replace(",", ".")) || 0;
   const discountPct = listPrice > 0 && requested > 0 ? ((listPrice - requested) / listPrice) * 100 : 0;
 
+  const addToBasket = (product: Product, code: string) => {
+    setBasket((prev) => {
+      const exists = prev.find((b) => b.product.id === product.id);
+      if (exists) {
+        return prev.map((b) => (b.product.id === product.id ? { product, code } : b));
+      }
+      return [...prev, { product, code }];
+    });
+    toast.success(`"${product.name}" sepete eklendi`);
+  };
+
+  const removeFromBasket = (productId: string) => {
+    setBasket((prev) => prev.filter((b) => b.product.id !== productId));
+  };
+
+  const basketListTotal = basket.reduce((sum, b) => sum + (b.product.list_prices[b.code] ?? 0), 0);
+  const basketRequested = Number(basketRequestedPrice.replace(",", ".")) || 0;
+  const basketDiscountPct =
+    basketListTotal > 0 && basketRequested > 0
+      ? ((basketListTotal - basketRequested) / basketListTotal) * 100
+      : 0;
+
   return (
     <AppLayout
       title="Ürün & Fiyatlar"
@@ -179,8 +232,7 @@ export default function Products() {
               <SelectItem value={ALL_DEPARTMENTS}>Tüm Departmanlar</SelectItem>
               {DEPARTMENT_OPTIONS.map((d) => (
                 <SelectItem key={d.value} value={d.value}>
-                  {d.label}
-                  {!isAdmin && me?.department === d.value ? " (sizin)" : ""}
+                  {d.label + (!isAdmin && me?.department === d.value ? " (sizin)" : "")}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -242,14 +294,24 @@ export default function Products() {
         </div>
       </Card>
 
-      <Card className="mt-6 p-0 overflow-hidden" data-testid="products-card">
+      <Card className={`mt-6 p-0 overflow-hidden ${basket.length > 0 ? "mb-24" : ""}`} data-testid="products-card">
         {rows.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted-foreground" data-testid="products-empty">
-            {isError
-              ? "Ürünler şu anda yüklenemedi."
-              : effectiveDeptLabel
-                ? `"${effectiveDeptLabel}" departmanında ürün bulunamadı. Ürünlerin kategori bilgisinin bu isimle birebir eşleştiğinden emin olun.`
-                : "Kayıtlı ürün bulunamadı."}
+            {isError ? (
+              "Ürünler şu anda yüklenemedi."
+            ) : effectiveDeptLabel ? (
+              (products ?? []).some((p) => p.category.trim().toLocaleLowerCase("tr") === "genel") ? (
+                <>
+                  "{effectiveDeptLabel}" departmanında ürün bulunamadı. Ürünleriniz hâlâ varsayılan
+                  "Genel" kategorisinde görünüyor — <strong>Stok Yükleme</strong> sayfasından "Grup
+                  Adı" sütunu dolu bir Excel yükleyerek ürünleri departmanlara atayabilirsiniz.
+                </>
+              ) : (
+                `"${effectiveDeptLabel}" departmanında ürün bulunamadı. Ürünlerin kategori bilgisinin bu isimle birebir eşleştiğinden emin olun.`
+              )
+            ) : (
+              "Kayıtlı ürün bulunamadı."
+            )}
           </p>
         ) : (
           <>
@@ -308,6 +370,16 @@ export default function Products() {
                       >
                         <TicketPercent className="size-4" />
                         İndirim Talep Et
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label="Sepete ekle"
+                        disabled={price <= 0}
+                        data-testid={`add-to-basket-mobile-${p.sku}`}
+                        onClick={() => addToBasket(p, activeCode)}
+                      >
+                        <ShoppingCart className="size-4" />
                       </Button>
                       {isAdmin && (
                         <Button
@@ -407,6 +479,16 @@ export default function Products() {
                             >
                               <TicketPercent className="size-4" />
                               İndirim Talep Et
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-label="Sepete ekle"
+                              disabled={price <= 0}
+                              data-testid={`add-to-basket-${p.sku}`}
+                              onClick={() => addToBasket(p, activeCode)}
+                            >
+                              <ShoppingCart className="size-4" />
                             </Button>
                             {isAdmin && (
                               <Button
@@ -607,6 +689,164 @@ export default function Products() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setStockDetail(null)} data-testid="stock-detail-close-btn">
               Kapat
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {basket.length > 0 && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-card/95 px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur-md sm:px-6"
+          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
+          data-testid="basket-bar"
+        >
+          <div className="mx-auto flex max-w-5xl items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <ShoppingCart className="size-5 shrink-0 text-sky-600" />
+              <p className="truncate text-xs sm:text-sm">
+                <span className="font-semibold">{basket.length} ürün</span>
+                <span className="text-muted-foreground"> · </span>
+                <span className="font-mono font-semibold">{tl(basketListTotal)}</span>
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label="Sepeti boşalt"
+                data-testid="basket-clear-btn"
+                onClick={() => setBasket([])}
+              >
+                <X className="size-4 sm:hidden" />
+                <span className="hidden sm:inline">Sepeti Boşalt</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={basket.length < 2}
+                title={
+                  basket.length < 2
+                    ? "Toplu talep için en az 2 ürün gerekir"
+                    : undefined
+                }
+                data-testid="basket-open-dialog-btn"
+                onClick={() => {
+                  setBasketRequestedPrice(String(Math.round(basketListTotal * 0.95)));
+                  setBasketDialogOpen(true);
+                }}
+              >
+                <span className="sm:hidden">Talep Oluştur</span>
+                <span className="hidden sm:inline">Sepet İçin Toplu Fiyat Talep Et</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={basketDialogOpen} onOpenChange={(open) => !open && setBasketDialogOpen(false)}>
+        <DialogContent className="sm:max-w-[480px]" data-testid="basket-request-dialog">
+          <DialogHeader>
+            <DialogTitle>Sepet İçin Toplu İndirim Talebi</DialogTitle>
+            <DialogDescription>{basket.length} ürün — toplam için tek bir fiyat girin</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="max-h-[220px] space-y-2 overflow-y-auto rounded-md border border-border p-2">
+              {basket.map((b) => {
+                const p = b.product.list_prices[b.code] ?? 0;
+                return (
+                  <div
+                    key={b.product.id}
+                    className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-3 py-2"
+                    data-testid={`basket-line-${b.product.sku}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{b.product.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {PRICE_CODES.find((c) => c.code === b.code)?.label}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="font-mono text-sm font-semibold">{tl(p)}</span>
+                      <button
+                        type="button"
+                        aria-label="Sepetten çıkar"
+                        data-testid={`basket-remove-${b.product.sku}`}
+                        className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => removeFromBasket(b.product.id)}
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rounded-md border border-border bg-muted/50 px-4 py-3">
+              <p className="overline">Liste Fiyatı Toplamı</p>
+              <p className="mt-1 font-mono text-2xl font-bold" data-testid="basket-dialog-list-total">
+                {tl(basketListTotal)}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="basket-requested">Talep Edilen Toplam Fiyat (₺)</Label>
+              <Input
+                id="basket-requested"
+                inputMode="decimal"
+                data-testid="basket-requested-price-input"
+                value={basketRequestedPrice}
+                onChange={(e) => setBasketRequestedPrice(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground" data-testid="basket-dialog-discount-pct">
+                İndirim oranı: <span className="font-mono font-semibold">{basketDiscountPct.toFixed(1)}%</span>
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="basket-customer">Müşteri Adı</Label>
+              <Input
+                id="basket-customer"
+                placeholder="Örn. Mehmet Yılmaz"
+                data-testid="basket-customer-input"
+                value={basketCustomer}
+                onChange={(e) => setBasketCustomer(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="basket-reason">Gerekçe</Label>
+              <Textarea
+                id="basket-reason"
+                rows={3}
+                placeholder="Örn. 3 ürünü birlikte alıyor."
+                data-testid="basket-reason-textarea"
+                value={basketReason}
+                onChange={(e) => setBasketReason(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setBasketDialogOpen(false)}
+              data-testid="basket-dialog-cancel-btn"
+            >
+              Vazgeç
+            </Button>
+            <Button
+              disabled={createBasketRequest.isPending || basketRequested <= 0 || basket.length < 2}
+              data-testid="basket-dialog-submit-btn"
+              onClick={() =>
+                createBasketRequest.mutate({
+                  items: basket.map((b) => ({ product_id: b.product.id, price_code: b.code })),
+                  requested_price: basketRequested,
+                  customer_name: basketCustomer,
+                  reason: basketReason,
+                })
+              }
+            >
+              {createBasketRequest.isPending ? "Gönderiliyor…" : "Sepet Talebini Gönder"}
             </Button>
           </DialogFooter>
         </DialogContent>

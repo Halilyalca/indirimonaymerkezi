@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from pymongo.errors import DuplicateKeyError
 
 from lib.auth import (
     COOKIE_NAME,
@@ -55,7 +56,16 @@ async def register(payload: RegisterInput):
     )
     doc = user.model_dump()
     doc["password_hash"] = hash_password(payload.password)
-    await db.users.insert_one(doc)
+    try:
+        await db.users.insert_one(doc)
+    except DuplicateKeyError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Kayıt oluşturulamadı: veritabanında beklenmeyen bir çakışma var "
+                "(eski bir index kalmış olabilir). Yöneticinize bildirin."
+            ),
+        ) from exc
     return user
 
 
@@ -67,11 +77,7 @@ async def login(payload: LoginInput, response: Response):
         query["branch_no"] = payload.branch_no
     if payload.department is not None:
         query["department"] = payload.department
-
     doc = await db.users.find_one(query)
-    if doc is None and (payload.branch_no is not None or payload.department is not None):
-        doc = await db.users.find_one({"name": {"$regex": f"^{name}$", "$options": "i"}})
-
     if not doc or not verify_password(payload.password, doc.get("password_hash", "")):
         raise HTTPException(status_code=401, detail="Bilgiler hatalı")
     if doc.get("status") == "pending":
@@ -86,7 +92,17 @@ async def login(payload: LoginInput, response: Response):
 
 
 @router.post("/logout")
-async def logout(response: Response, user: User = Depends(current_user)):
+async def logout(
+    response: Response,
+    sid: str | None = Cookie(default=None),
+    user: User = Depends(current_user),
+):
+    # Sadece tarayıcıdaki çerezi silmek yetmez — sunucudaki oturum kaydı da
+    # yok edilmezse, çerez herhangi bir sebeple tam temizlenmediğinde (bazı
+    # tarayıcı/proxy kombinasyonlarında olabiliyor) eski oturum geçerli kalmaya
+    # devam eder ve kullanıcı "çıkış yapamıyor" gibi görünen bir duruma düşer.
+    if sid:
+        await destroy_session(sid)
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
@@ -169,7 +185,16 @@ async def create_user(payload: UserCreate, _: User = Depends(admin_user)):
     )
     doc = user.model_dump()
     doc["password_hash"] = hash_password(payload.password)
-    await db.users.insert_one(doc)
+    try:
+        await db.users.insert_one(doc)
+    except DuplicateKeyError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Kullanıcı eklenemedi: veritabanında beklenmeyen bir çakışma var "
+                "(eski bir index kalmış olabilir)."
+            ),
+        ) from exc
     return user
 
 

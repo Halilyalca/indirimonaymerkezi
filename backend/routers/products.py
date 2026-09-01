@@ -3,12 +3,14 @@ import io
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from pymongo import UpdateOne
 
 from lib.auth import admin_user, current_user
+from lib.audit import log_action
 from lib.db import db
-from lib.pricing import CODE_KEYS, PRICE_CODES, norm_header, margin_pct, apply_discount
+from lib.pricing import CODE_KEYS, LABEL_BY_CODE, PRICE_CODES, norm_header, margin_pct, apply_discount, _tr_lower
 from lib.settings import get_price_discount_settings, resolve_discount, set_price_discount_settings
-from models.schemas import PriceDiscounts, Product, ProductCreate, UploadResult, User
+from models.schemas import AuditLogEntry, PriceDiscounts, Product, ProductCreate, UploadResult, User
 
 router = APIRouter(tags=["products"])
 
@@ -87,6 +89,17 @@ async def list_categories(_: User = Depends(admin_user)):
     return sorted(c for c in cats if c)
 
 
+@router.get("/audit-log", response_model=list[AuditLogEntry])
+async def list_audit_log(_: User = Depends(admin_user)):
+    """Fiyat/iskonto/ürün verisiyle ilgili admin işlemlerinin kaydı — en yeni üstte."""
+    docs = await db.audit_log.find().sort("created_at", -1).to_list(300)
+    out = []
+    for d in docs:
+        d.pop("_id", None)
+        out.append(AuditLogEntry(**d))
+    return out
+
+
 @router.get("/settings/price-discounts", response_model=PriceDiscounts)
 async def read_price_discounts(_: User = Depends(admin_user)):
     settings = await get_price_discount_settings()
@@ -94,8 +107,31 @@ async def read_price_discounts(_: User = Depends(admin_user)):
 
 
 @router.put("/settings/price-discounts", response_model=PriceDiscounts)
-async def write_price_discounts(payload: PriceDiscounts, _: User = Depends(admin_user)):
+async def write_price_discounts(payload: PriceDiscounts, user: User = Depends(admin_user)):
+    before = await get_price_discount_settings()
     settings = await set_price_discount_settings(payload.discounts, payload.category_overrides)
+
+    changed_codes = sorted(
+        {
+            LABEL_BY_CODE.get(k, k)
+            for k in set(before["discounts"]) | set(settings["discounts"])
+            if before["discounts"].get(k, 0) != settings["discounts"].get(k, 0)
+        }
+    )
+    parts = []
+    if changed_codes:
+        parts.append(f"Genel: {', '.join(changed_codes)}")
+    cat_keys = set(before["category_overrides"]) | set(settings["category_overrides"])
+    changed_cats = sorted(
+        c for c in cat_keys if before["category_overrides"].get(c) != settings["category_overrides"].get(c)
+    )
+    if changed_cats:
+        parts.append(f"Kategori override: {', '.join(changed_cats)}")
+    summary = "İskonto ayarları güncellendi" + (f" — {'; '.join(parts)}" if parts else "")
+    await log_action(
+        user.id, user.name, "price_discounts_updated", summary,
+        {"before": before, "after": settings},
+    )
     return PriceDiscounts(**settings)
 
 
@@ -137,16 +173,28 @@ async def create_product(payload: ProductCreate, _: User = Depends(admin_user)):
 
 
 @router.delete("/products/all")
-async def delete_all_products(_: User = Depends(admin_user)):
+async def delete_all_products(user: User = Depends(admin_user)):
+    count = await db.products.count_documents({})
     res = await db.products.delete_many({})
+    await log_action(
+        user.id, user.name, "all_products_deleted",
+        f"Tüm ürünler silindi ({res.deleted_count} adet)",
+        {"deleted": res.deleted_count},
+    )
     return {"ok": True, "deleted": res.deleted_count}
 
 
 @router.delete("/products/{id}")
-async def delete_product(id: str, _: User = Depends(admin_user)):
-    res = await db.products.delete_one({"id": id})
-    if res.deleted_count == 0:
+async def delete_product(id: str, user: User = Depends(admin_user)):
+    doc = await db.products.find_one({"id": id})
+    if not doc:
         raise HTTPException(status_code=404, detail="Ürün bulunamadı")
+    await db.products.delete_one({"id": id})
+    await log_action(
+        user.id, user.name, "product_deleted",
+        f"Ürün silindi: {doc.get('name', '?')} ({doc.get('sku', '?')})",
+        {"sku": doc.get("sku"), "name": doc.get("name")},
+    )
     return {"ok": True}
 
 
@@ -250,7 +298,7 @@ def _rows_from_file(filename: str, raw: bytes) -> list[list[object]]:
 
 
 @router.post("/products/upload", response_model=UploadResult)
-async def upload_products(file: UploadFile = File(...), _: User = Depends(admin_user)):
+async def upload_products(file: UploadFile = File(...), user: User = Depends(admin_user)):
     raw = await file.read()
     rows = _rows_from_file(file.filename or "", raw)
     rows = [r for r in rows if any(c not in (None, "") for c in r)]
@@ -266,6 +314,16 @@ async def upload_products(file: UploadFile = File(...), _: User = Depends(admin_
 
     inserted = updated = skipped = 0
     errors: list[str] = []
+
+    # Tüm mevcut ürün kodlarını TEK sorguda çek — satır satır sorgu büyük
+    # dosyalarda (binlerce satır) çok yavaş kalıp zaman aşımına yol açıyordu.
+    existing_docs = await db.products.find({}, {"id": 1, "sku": 1}).to_list(50000)
+    existing_by_sku = {d["sku"]: d["id"] for d in existing_docs if d.get("sku")}
+
+    # Aynı ürün kodu dosyada birden fazla satırda geçerse SON satır kazanır
+    # (normal bir tablonun davranışı) — bu sözlük sayesinde aynı sku için iki
+    # ayrı ekleme denemesi (ve bundan doğacak "zaten var" hatası) da önlenmiş olur.
+    payload_by_sku: dict[str, dict] = {}
     for idx, row in enumerate(rows[1:], start=2):
         record = {headers[i]: row[i] for i in range(min(len(headers), len(row)))}
         sku = str(record.get("sku") or "").strip()
@@ -276,7 +334,7 @@ async def upload_products(file: UploadFile = File(...), _: User = Depends(admin_
         prices = {k: _num(record.get(k)) for k in CODE_KEYS if _num(record.get(k)) > 0}
         if not prices:
             errors.append(f"Satır {idx}: hiçbir fiyat kodu okunamadı ({sku})")
-        payload = {
+        payload_by_sku[sku] = {
             "sku": sku,
             "name": name,
             "category": str(record.get("category") or "Genel").strip() or "Genel",
@@ -285,21 +343,34 @@ async def upload_products(file: UploadFile = File(...), _: User = Depends(admin_
             "prices": prices,
             "updated_at": datetime.now(timezone.utc),
         }
-        existing = await db.products.find_one({"sku": sku})
-        if existing:
-            await db.products.update_one({"sku": sku}, {"$set": payload})
+
+    update_ops: list[UpdateOne] = []
+    insert_docs: list[dict] = []
+    for sku, payload in payload_by_sku.items():
+        if sku in existing_by_sku:
+            update_ops.append(UpdateOne({"sku": sku}, {"$set": payload}))
             updated += 1
         else:
             prod = Product(**{**payload, "margins": None})
-            await db.products.insert_one(
-                {
-                    **prod.model_dump(),
-                    "cost": payload["cost"],
-                    "cost_ex_vat": payload["cost_ex_vat"],
-                }
+            insert_docs.append(
+                {**prod.model_dump(), "cost": payload["cost"], "cost_ex_vat": payload["cost_ex_vat"]}
             )
             inserted += 1
 
+    for i in range(0, len(update_ops), 1000):
+        batch = update_ops[i : i + 1000]
+        if batch:
+            await db.products.bulk_write(batch, ordered=False)
+    for i in range(0, len(insert_docs), 1000):
+        batch = insert_docs[i : i + 1000]
+        if batch:
+            await db.products.insert_many(batch)
+
+    await log_action(
+        user.id, user.name, "products_uploaded",
+        f"Fiyat/Excel yükleme: {inserted} yeni, {updated} güncellenen, {skipped} atlanan ürün ({file.filename})",
+        {"inserted": inserted, "updated": updated, "skipped": skipped, "filename": file.filename},
+    )
     return UploadResult(inserted=inserted, updated=updated, skipped=skipped, errors=errors[:20])
 
 
@@ -352,7 +423,7 @@ async def download_stock_template(_: User = Depends(admin_user)):
 
 
 @router.post("/products/stock-upload", response_model=UploadResult)
-async def upload_stock(file: UploadFile = File(...), _: User = Depends(admin_user)):
+async def upload_stock(file: UploadFile = File(...), user: User = Depends(admin_user)):
     raw = await file.read()
     rows = _rows_from_file(file.filename or "", raw)
     rows = [r for r in rows if any(c not in (None, "") for c in r)]
@@ -366,29 +437,51 @@ async def upload_stock(file: UploadFile = File(...), _: User = Depends(admin_use
             detail="Başlık satırında 'Stok Kodu' ya da 'Stok Adı' sütunu bulunamadı. Şablonu indirip kullanın.",
         )
 
+    # Tüm ürünleri TEK sorguda belleğe al — satır satır (binlerce ayrı) sorgu
+    # yapmak büyük dosyalarda çok yavaş kalıp isteğin zaman aşımına uğramasına
+    # yol açıyordu. Eşleştirmeyi burada, bellekte yapıyoruz.
+    all_products = await db.products.find({}, {"id": 1, "sku": 1, "name": 1}).to_list(50000)
+    by_sku = {p["sku"]: p["id"] for p in all_products if p.get("sku")}
+    by_name: dict[str, str] = {}
+    for p in all_products:
+        key = _tr_lower((p.get("name") or "").strip())
+        if key and key not in by_name:
+            by_name[key] = p["id"]
+
     updated = skipped = 0
     errors: list[str] = []
+    ops: list[UpdateOne] = []
+
     for idx, row in enumerate(rows[1:], start=2):
         record = {headers[i]: row[i] for i in range(min(len(headers), len(row)))}
         sku = str(record.get("sku") or "").strip()
         name = str(record.get("name") or "").strip()
-        branch_no = str(record.get("branch_no") or "").strip()
+        # Dikkat: "or" burada kullanılamaz — Excel'de şube kodu 0 (örn. merkez depo)
+        # olabilir ve 0, Python'da "boş/yok" ile aynı (falsy) sayılır; "or" kullanılsaydı
+        # gerçek "0" şubesi yanlışlıkla "eksik" sayılıp atlanırdı. Ayrıca Excel sayısal
+        # hücreleri bazen "1.0" gibi ondalıklı verebiliyor — personelin kayıt olurken
+        # yazdığı düz "1" ile eşleşmesi için tam sayıya çeviriyoruz.
+        branch_raw = record.get("branch_no")
+        if branch_raw is None:
+            branch_no = ""
+        elif isinstance(branch_raw, float) and branch_raw.is_integer():
+            branch_no = str(int(branch_raw))
+        else:
+            branch_no = str(branch_raw).strip()
         stock_qty = _num(record.get("stock_qty"))
 
-        product = None
-        if sku:
-            product = await db.products.find_one({"sku": sku})
-        if not product and name:
-            product = await db.products.find_one(
-                {"name": {"$regex": f"^{name}$", "$options": "i"}}
-            )
-        if not product:
+        product_id = by_sku.get(sku) if sku else None
+        if not product_id and name:
+            product_id = by_name.get(_tr_lower(name))
+        if not product_id:
             skipped += 1
-            errors.append(f"Satır {idx}: eşleşen ürün bulunamadı ({sku or name or '—'})")
+            if len(errors) < 200:
+                errors.append(f"Satır {idx}: eşleşen ürün bulunamadı ({sku or name or '—'})")
             continue
         if not branch_no:
             skipped += 1
-            errors.append(f"Satır {idx}: şube bilgisi eksik ({sku or name})")
+            if len(errors) < 200:
+                errors.append(f"Satır {idx}: şube bilgisi eksik ({sku or name})")
             continue
 
         update: dict = {f"stock.{branch_no}": stock_qty, "updated_at": datetime.now(timezone.utc)}
@@ -399,7 +492,18 @@ async def upload_stock(file: UploadFile = File(...), _: User = Depends(admin_use
         if brand:
             update["brand"] = brand
 
-        await db.products.update_one({"id": product["id"]}, {"$set": update})
+        ops.append(UpdateOne({"id": product_id}, {"$set": update}))
         updated += 1
 
+    # Binlerce ayrı yazma yerine, parçalar (1000'lik) halinde tek seferde gönder
+    for i in range(0, len(ops), 1000):
+        batch = ops[i : i + 1000]
+        if batch:
+            await db.products.bulk_write(batch, ordered=False)
+
+    await log_action(
+        user.id, user.name, "stock_uploaded",
+        f"Stok yükleme: {updated} ürün güncellendi, {skipped} eşleşmeyen satır ({file.filename})",
+        {"updated": updated, "skipped": skipped, "filename": file.filename},
+    )
     return UploadResult(inserted=0, updated=updated, skipped=skipped, errors=errors[:20])

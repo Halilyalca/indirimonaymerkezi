@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
-import { BarChart3, Bell, BellOff, BellRing, LayoutDashboard, LogOut, Moon, Package, PackageSearch, Percent, ShieldAlert, ShieldCheck, Sun, TicketPercent, Upload, Users } from "lucide-react";
+import { BarChart3, Bell, BellOff, BellRing, History, LayoutDashboard, LogOut, Moon, Package, PackageSearch, Percent, ShieldAlert, ShieldCheck, Sun, TicketPercent, Upload, Users } from "lucide-react";
 import { toast } from "sonner";
 import { apiGet } from "@/lib/api";
 import { useMe, useSession } from "@/lib/session";
@@ -25,6 +25,7 @@ const NAV: NavItem[] = [
   { to: "/yukleme", label: "Excel Yükleme", icon: Upload, adminOnly: true },
   { to: "/stok-yukleme", label: "Stok Yükleme", icon: PackageSearch, adminOnly: true },
   { to: "/iskonto-ayarlari", label: "İskonto Ayarları", icon: Percent, adminOnly: true },
+  { to: "/denetim-kaydi", label: "Denetim Kaydı", icon: History, adminOnly: true },
   { to: "/rapor", label: "Marj Raporu", icon: BarChart3, adminOnly: true },
   { to: "/personel", label: "Personel Yönetimi", icon: Users, adminOnly: true },
 ];
@@ -181,7 +182,7 @@ export default function AppLayout({ title, subtitle, actions, children }: Props)
             </h1>
             {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {actions}
             <Button
               variant="outline"

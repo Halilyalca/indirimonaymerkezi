@@ -12,6 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { Download } from "lucide-react";
 import { apiGet } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import AppLayout from "@/components/AppLayout";
@@ -199,6 +200,14 @@ export default function Reports() {
                   </Button>
                 )}
               </div>
+              <a
+                href={`/api/reports/margin/export${query}`}
+                data-testid="report-export-excel-btn"
+                className="ml-auto inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90"
+              >
+                <Download className="size-4" />
+                Excel'e Aktar
+              </a>
             </div>
           </Card>
 

@@ -8,6 +8,8 @@ from lib.pricing import LABEL_BY_CODE, margin_pct, apply_discount
 from lib.push import send_push, send_push_to_admins
 from lib.settings import get_price_discount_settings, resolve_discount
 from models.schemas import (
+    BasketLine,
+    BasketRequestCreate,
     DecisionInput,
     DiscountRequest,
     DiscountRequestCreate,
@@ -86,6 +88,93 @@ async def create_request(
     return _shape(req.model_dump(), user.role == "admin")
 
 
+@router.post("/requests/basket", response_model=DiscountRequest)
+async def create_basket_request(
+    payload: BasketRequestCreate,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(current_user),
+):
+    """Birden fazla ürün için TEK bir toplam fiyat talebi (örn. buzdolabı + çamaşır
+    makinesi + bulaşık makinesi hepsi birlikte X TL'ye). Tekli ürün talebi için ayrı
+    /requests uçbirimi kullanılmaya devam eder — bu, onu değiştirmez."""
+    if len(payload.items) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Sepet talebi için en az 2 ürün seçin (tek ürün için normal talebi kullanın)",
+        )
+
+    discounts = await get_price_discount_settings()
+    lines: list[BasketLine] = []
+    list_total = 0.0
+    cost_total = 0.0
+    names: list[str] = []
+
+    for item in payload.items:
+        product = await db.products.find_one({"id": item.product_id})
+        if not product:
+            raise HTTPException(status_code=404, detail=f"Ürün bulunamadı: {item.product_id}")
+        if item.price_code not in LABEL_BY_CODE:
+            raise HTTPException(status_code=400, detail="Geçersiz fiyat kodu")
+        barcode_price = float((product.get("prices") or {}).get(item.price_code) or 0)
+        if barcode_price <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{product['name']} için bu fiyat kodunda liste fiyatı yok",
+            )
+        category = product.get("category", "Genel")
+        list_price = apply_discount(barcode_price, resolve_discount(category, item.price_code, discounts))
+        cost = float(product.get("cost") or 0)
+        lines.append(
+            BasketLine(
+                product_id=product["id"],
+                product_sku=product["sku"],
+                product_name=product["name"],
+                price_code=item.price_code,
+                price_code_label=LABEL_BY_CODE[item.price_code],
+                list_price=list_price,
+                cost=cost,
+            )
+        )
+        list_total += list_price
+        cost_total += cost
+        names.append(product["name"])
+
+    if payload.requested_price <= 0:
+        raise HTTPException(status_code=400, detail="Talep edilen fiyat 0'dan büyük olmalı")
+    if payload.requested_price >= list_total:
+        raise HTTPException(
+            status_code=400,
+            detail="Talep edilen toplam fiyat, sepetin liste fiyatı toplamından düşük olmalı",
+        )
+
+    summary_name = ", ".join(names[:3]) + (f" +{len(names) - 3}" if len(names) > 3 else "")
+
+    req = DiscountRequest(
+        product_id="",
+        product_sku=f"{len(lines)} ürün",
+        product_name=summary_name,
+        price_code="sepet",
+        price_code_label="Sepet",
+        list_price=round(list_total, 2),
+        requested_price=payload.requested_price,
+        customer_name=payload.customer_name,
+        reason=payload.reason,
+        staff_id=user.id,
+        staff_name=user.name,
+        cost=round(cost_total, 2),
+        list_margin=margin_pct(cost_total, list_total),
+        items=lines,
+    )
+    await db.discount_requests.insert_one(req.model_dump())
+    background_tasks.add_task(
+        send_push_to_admins,
+        "Yeni Sepet Talebi",
+        f"{user.name} · {len(lines)} ürün · {payload.requested_price:,.0f} ₺".replace(",", "."),
+        "/talepler",
+    )
+    return _shape(req.model_dump(), user.role == "admin")
+
+
 @router.post("/requests/{id}/decision", response_model=DiscountRequest)
 async def decide(
     id: str,
@@ -143,7 +232,12 @@ async def decide(
 
 
 @router.post("/requests/{id}/confirm-usage", response_model=DiscountRequest)
-async def confirm_usage(id: str, payload: UsageConfirmInput, user: User = Depends(current_user)):
+async def confirm_usage(
+    id: str,
+    payload: UsageConfirmInput,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(current_user),
+):
     """Personel, admin'in onayladığı/karşı teklif verdiği fiyatı müşterinin gerçekten
     kullanıp kullanmadığını bildirir. Raporlardaki indirim/marj kaybı rakamları sadece
     'used' olarak onaylanan talepleri sayar — müşteri vazgeçtiyse rapor şişmez."""
@@ -161,6 +255,15 @@ async def confirm_usage(id: str, payload: UsageConfirmInput, user: User = Depend
     await db.discount_requests.update_one({"id": id}, {"$set": {"usage_status": usage_status}})
     fresh = await db.discount_requests.find_one({"id": id})
     assert fresh is not None
+
+    product_name = doc.get("product_name", "Ürün")
+    staff_name = doc.get("staff_name", "Personel")
+    if usage_status == "used":
+        title, body = "Fiyat Kullanıldı", f"{staff_name} · {product_name} — müşteri onaylanan fiyatı kullandı"
+    else:
+        title, body = "Fiyat Kullanılmadı", f"{staff_name} · {product_name} — müşteri vazgeçti"
+    background_tasks.add_task(send_push_to_admins, title, body, "/talepler")
+
     return _shape(fresh, user.role == "admin")
 
 

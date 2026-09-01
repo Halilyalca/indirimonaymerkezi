@@ -61,6 +61,16 @@ export interface UploadResult {
 
 export type UsageStatus = "awaiting" | "used" | "not_used";
 
+export interface BasketLine {
+  product_id: string;
+  product_sku: string;
+  product_name: string;
+  price_code: string;
+  price_code_label: string;
+  list_price: number;
+  cost: number | null;
+}
+
 export interface DiscountRequest {
   id: string;
   product_id: string;
@@ -78,6 +88,7 @@ export interface DiscountRequest {
   admin_note: string;
   approved_price: number | null;
   usage_status: UsageStatus | null;
+  items: BasketLine[] | null;
   cost: number | null;
   list_margin: number | null;
   final_margin: number | null;

@@ -118,6 +118,31 @@ class DiscountRequestCreate(BaseModel):
     reason: str = ""
 
 
+class BasketLine(BaseModel):
+    """Sepet talebindeki tek bir ürün satırı — bilgi amaçlıdır, kendi başına
+    onaylanmaz; karar sepetin TOPLAMI üzerinden verilir."""
+
+    product_id: str
+    product_sku: str
+    product_name: str
+    price_code: str
+    price_code_label: str
+    list_price: float  # bu ürünün bu kod için (standart iskonto uygulanmış) liste fiyatı
+    cost: Optional[float] = None  # personelde None döner
+
+
+class BasketItemIn(BaseModel):
+    product_id: str
+    price_code: str
+
+
+class BasketRequestCreate(BaseModel):
+    items: list[BasketItemIn]
+    requested_price: float  # sepetin TOPLAMI için istenen fiyat
+    customer_name: str = ""
+    reason: str = ""
+
+
 class DiscountRequest(BaseModel):
     id: str = Field(default_factory=_uid)
     product_id: str
@@ -137,6 +162,9 @@ class DiscountRequest(BaseModel):
     # Talep onaylanınca/karşı teklif verilince "awaiting" olur — personel müşterinin
     # gerçekten bu fiyatı kullanıp kullanmadığını bildirene kadar raporlara girmez.
     usage_status: Optional[UsageStatus] = None
+    # Birden fazla ürün için tek bir toplam fiyat talep edildiyse (sepet talebi) her
+    # ürün burada listelenir; tekli taleplerde None/boş kalır — geriye dönük uyumlu.
+    items: Optional[list[BasketLine]] = None
     # sadece admin için doldurulur
     cost: Optional[float] = None
     list_margin: Optional[float] = None
@@ -152,6 +180,16 @@ class UsageConfirmInput(BaseModel):
 
 class PushSubscriptionIn(BaseModel):
     subscription: dict
+
+
+class AuditLogEntry(BaseModel):
+    id: str
+    actor_id: str
+    actor_name: str
+    action: str
+    summary: str
+    detail: dict = Field(default_factory=dict)
+    created_at: datetime
 
 
 class DecisionInput(BaseModel):
