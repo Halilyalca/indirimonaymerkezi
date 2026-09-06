@@ -2,6 +2,7 @@
 bildirim ulaşır. VAPID anahtar çifti ilk çalıştırmada otomatik üretilip
 veritabanında saklanır (price_discounts ile aynı ayar deseni)."""
 
+import asyncio
 import base64
 import json
 import logging
@@ -15,6 +16,13 @@ logger = logging.getLogger("push")
 
 VAPID_SETTINGS_ID = "vapid_keys"
 VAPID_CLAIMS_SUB = "mailto:destek@indirimonaymerkezi.local"
+
+# Bildirimin push servisinde ne kadar "geçerli" kalacağı (saniye). Bu
+# belirtilmezse varsayılan 0'dır — yani cihaz o an kapalı/uykuda/ağ dışıysa
+# push servisi bildirimi ANINDA siler, cihaz daha sonra açılsa bile ulaşmaz.
+# 6 saat vermek, "bazen hiç düşmüyor" sorununun en yaygın sebebini ortadan kaldırır.
+PUSH_TTL_SECONDS = 6 * 60 * 60
+PUSH_HTTP_TIMEOUT = 10
 
 
 def _public_key_b64(vapid: Vapid01) -> str:
@@ -42,6 +50,22 @@ async def get_or_create_vapid() -> dict:
     return keys
 
 
+def _send_one(subscription_info: dict, payload: str, private_key: str) -> None:
+    """pywebpush'ın webpush() fonksiyonu senkron/bloklayıcıdır (ağ isteği yapar);
+    bunu doğrudan async fonksiyon içinde çağırmak sunucunun tüm istekleri o an
+    donmasına yol açabilir. Bu yüzden ayrı bir thread'de (asyncio.to_thread ile)
+    çalıştırılıyor."""
+    webpush(
+        subscription_info=subscription_info,
+        data=payload,
+        vapid_private_key=private_key,
+        vapid_claims={"sub": VAPID_CLAIMS_SUB},
+        ttl=PUSH_TTL_SECONDS,
+        timeout=PUSH_HTTP_TIMEOUT,
+        headers={"Urgency": "high"},
+    )
+
+
 async def send_push(user_id: str, title: str, body: str, url: str = "/") -> None:
     """Bir kullanıcının kayıtlı tüm cihazlarına bildirim gönderir. Geçersiz hale
     gelmiş (tarayıcı silinmiş/izin kaldırılmış) abonelikler sessizce temizlenir.
@@ -54,12 +78,7 @@ async def send_push(user_id: str, title: str, body: str, url: str = "/") -> None
         payload = json.dumps({"title": title, "body": body, "url": url})
         for sub in subs:
             try:
-                webpush(
-                    subscription_info=sub["subscription"],
-                    data=payload,
-                    vapid_private_key=keys["private_key"],
-                    vapid_claims={"sub": VAPID_CLAIMS_SUB},
-                )
+                await asyncio.to_thread(_send_one, sub["subscription"], payload, keys["private_key"])
             except WebPushException as exc:
                 status = getattr(exc.response, "status_code", None)
                 if status in (404, 410):

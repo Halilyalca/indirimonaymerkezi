@@ -164,7 +164,7 @@ export const PRICE_CODES: PriceCode[] = [
   { code: "yirmi_tp2", label: "20 TP2", badge: "20TP2" },
   { code: "yirmi_tk", label: "20 TK", badge: "20TK" },
   { code: "alti_arti_on", label: "6+10", badge: "6+10" },
-  { code: "pesin", label: "Peşin", badge: "Peşin" },
+  { code: "pesin", label: "Peşin Yeni", badge: "Peşin Yeni" },
 ];
 
 export const STATUS_LABELS: Record<RequestStatus, string> = {
